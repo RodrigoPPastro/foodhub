@@ -49,6 +49,23 @@ class ValidationService
         return (bool) preg_match('/^\(\+55\)\d{2}-\d{8,9}$/', trim($telefone));
     }
 
+    /**
+     * Aceita o telefone digitado de qualquer jeito (21999999999, (21) 99999-9999, +55 21 99999-9999,
+     * (+55)21-999999999...) e devolve no formato do sistema (+55)XX-XXXXXXXX(X). Devolve null se não der
+     * para reconhecer: 10 ou 11 dígitos com DDD (opcionalmente precedidos do 55).
+     */
+    public static function normalizarTelefone(string $telefone): ?string
+    {
+        $d = preg_replace('/\D/', '', $telefone);
+        if (strlen($d) > 11 && strpos($d, '55') === 0) {
+            $d = substr($d, 2);
+        }
+        if (!preg_match('/^\d{10,11}$/', $d)) {
+            return null;
+        }
+        return '(+55)' . substr($d, 0, 2) . '-' . substr($d, 2);
+    }
+
     /** CEP no formato XXXXX-XXX. */
     public static function validarFormatoCep(string $cep): bool
     {

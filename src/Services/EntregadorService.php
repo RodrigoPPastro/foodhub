@@ -1,5 +1,6 @@
 <?php
 
+require_once __DIR__ . '/ValidationService.php';
 require_once __DIR__ . '/../Repositories/EntregadorRepository.php';
 require_once __DIR__ . '/RegraNegocioException.php';
 
@@ -27,9 +28,8 @@ class EntregadorService
         if ($len < 3 || $len > 80) {
             throw new RegraNegocioException('O nome do entregador deve ter de 3 a 80 caracteres.');
         }
-        if (!preg_match('/^\(\+55\)\d{2}-\d{8,9}$/', $tel)) {
-            throw new RegraNegocioException('Telefone inválido. Use o formato (+55)XX-XXXXXXXX ou (+55)XX-XXXXXXXXX.');
-        }
+        $tel = ValidationService::normalizarTelefone($tel)
+            ?? throw new RegraNegocioException('Telefone inválido. Digite o DDD e o número, por exemplo 21999999999.');
         if (mb_strlen($veiculo, 'UTF-8') > 40) {
             throw new RegraNegocioException('O veículo pode ter no máximo 40 caracteres.');
         }

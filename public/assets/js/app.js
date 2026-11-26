@@ -126,7 +126,29 @@ window.FH = (function () {
     var ROTULO_STATUS = { 'novo': 'Novo', 'em preparo': 'Em preparo', 'pronto': 'Pronto', 'saiu': 'Saiu p/ entrega', 'entregue': 'Entregue', 'cancelado': 'Cancelado' };
     function rotuloStatus(s) { return ROTULO_STATUS[s] || s; }
 
+    /* Máscara de telefone: a pessoa digita só DDD + número (21999999999) e o campo vira (+55)21-999999999. */
+    function formatarTelefone(valor) {
+        valor = String(valor || '');
+        var d = valor.replace(/\D/g, '');
+        if (/^\s*\(?\+55/.test(valor)) { d = d.slice(2); }                       // já veio com o (+55)
+        else if (d.length > 11 && d.indexOf('55') === 0) { d = d.slice(2); }    // colou 55 + DDD + número
+        d = d.slice(0, 11);
+        if (!d) { return ''; }
+        return '(+55)' + d.slice(0, 2) + (d.length > 2 ? '-' + d.slice(2) : '');
+    }
+    function mascaraTelefone(campo) {
+        if (!campo || campo.dataset.mascara) { return; }
+        campo.dataset.mascara = '1';
+        campo.setAttribute('inputmode', 'tel');
+        campo.addEventListener('input', function () { campo.value = formatarTelefone(campo.value); });
+        if (campo.value) { campo.value = formatarTelefone(campo.value); }
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('[data-mask="telefone"]').forEach(mascaraTelefone);
+    });
+
     return {
+        mascaraTelefone: mascaraTelefone, formatarTelefone: formatarTelefone,
         esc: esc, moeda: moeda, numero: numero, percentual: percentual, dataBr: dataBr, horaBr: horaBr,
         el: el, debounce: debounce, toast: toast, confirmar: confirmar, api: api,
         abrirModal: abrirModal, fecharModal: fecharModal, abas: abas,

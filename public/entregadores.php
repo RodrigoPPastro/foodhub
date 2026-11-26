@@ -25,7 +25,7 @@ require __DIR__ . '/_layout.php';
         <input type="hidden" id="entId">
         <div class="fh-form-group"><label for="entNome">Nome *</label><input class="fh-input" id="entNome" maxlength="100"></div>
         <div class="fh-form-row">
-            <div class="fh-form-group"><label for="entTel">Telefone *</label><input class="fh-input" id="entTel" placeholder="(+55)21-999999999"></div>
+            <div class="fh-form-group"><label for="entTel">Telefone *</label><input class="fh-input" id="entTel" data-mask="telefone" placeholder="DDD + número, ex.: 21999999999"></div>
             <div class="fh-form-group"><label for="entVeiculo">Veículo</label><input class="fh-input" id="entVeiculo" maxlength="40" placeholder="Moto, bicicleta…"></div>
         </div>
         <div class="fh-form-group"><label for="entStatus">Situação</label>

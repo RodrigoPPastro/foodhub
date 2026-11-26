@@ -43,7 +43,7 @@ require __DIR__ . '/_layout.php';
                     <p class="fh-hint">Ele recebe a taxa de serviço se a conta for fechada com os 10%.</p></div>
                 <div id="grpEntrega" hidden>
                     <div class="fh-form-group"><label for="pedNome">Cliente</label><input class="fh-input" id="pedNome" maxlength="100"></div>
-                    <div class="fh-form-group"><label for="pedTel">Telefone (WhatsApp)</label><input class="fh-input" id="pedTel" placeholder="(+55)21-999999999"></div>
+                    <div class="fh-form-group"><label for="pedTel">Telefone (WhatsApp)</label><input class="fh-input" id="pedTel" data-mask="telefone" placeholder="DDD + número, ex.: 21999999999"></div>
                     <div class="fh-form-group"><label for="pedEnd">Endereço de entrega *</label><input class="fh-input" id="pedEnd" maxlength="255"></div>
                 </div>
                 <p class="fh-label">Itens do pedido</p>

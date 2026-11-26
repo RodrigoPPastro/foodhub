@@ -47,7 +47,7 @@ $url = (($_SERVER['HTTPS'] ?? '') === 'on' ? 'https' : 'http') . '://' . ($_SERV
                 <div class="resumo-valores"><div class="forte"><span>Total do pedido</span><strong id="simTotal">R$ 0,00</strong></div></div>
                 <div class="fh-form-row">
                     <div class="fh-form-group"><label for="simNome">Cliente</label><input class="fh-input" id="simNome" value="Cliente Teste"></div>
-                    <div class="fh-form-group"><label for="simTel">Telefone (WhatsApp)</label><input class="fh-input" id="simTel" value="(+55)21-988887777"></div>
+                    <div class="fh-form-group"><label for="simTel">Telefone (WhatsApp)</label><input class="fh-input" id="simTel" data-mask="telefone" value="(+55)21-988887777"></div>
                 </div>
                 <div class="fh-form-group"><label for="simEnd">Endereço</label><input class="fh-input" id="simEnd" value="Rua das Flores, 100, Centro"></div>
                 <div class="fh-form-group"><label for="simObs">Observação do cliente</label><input class="fh-input" id="simObs" maxlength="200" placeholder="Ex.: tocar o interfone"></div>

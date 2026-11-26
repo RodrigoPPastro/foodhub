@@ -1,5 +1,6 @@
 <?php
 
+require_once __DIR__ . '/ValidationService.php';
 require_once __DIR__ . '/../Repositories/PedidoRepository.php';
 require_once __DIR__ . '/../Repositories/GorjetaRepository.php';
 require_once __DIR__ . '/../Repositories/ProdutoRepository.php';
@@ -370,8 +371,10 @@ class PedidoService
         if (mb_strlen($nome, 'UTF-8') > 80) {
             throw new RegraNegocioException('O nome do cliente pode ter no máximo 80 caracteres.');
         }
-        if ($telefone !== '' && !preg_match('/^\(\+55\)\d{2}-\d{8,9}$/', $telefone)) {
-            throw new RegraNegocioException('Telefone inválido. Use o formato (+55)XX-XXXXXXXX.');
+        if ($telefone !== '') {
+            // Aceita o telefone digitado de qualquer jeito e guarda sempre no formato (+55)XX-XXXXXXXX
+            $telefone = ValidationService::normalizarTelefone($telefone)
+                ?? throw new RegraNegocioException('Telefone inválido. Digite o DDD e o número, por exemplo 21999999999.');
         }
         if (mb_strlen($observacao, 'UTF-8') > 300) {
             throw new RegraNegocioException('A observação pode ter no máximo 300 caracteres.');

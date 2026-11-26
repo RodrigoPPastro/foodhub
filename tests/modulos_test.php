@@ -201,6 +201,17 @@ check($r['sucesso'] && $r['dados']['status'] === 'livre', 'conta + 10% (91,08) d
 check((float) $q('SELECT valor FROM taxa_servico')->fetchColumn() === 8.28, 'taxa de 8,28 registrada para o garçom');
 check((float) $q('SELECT SUM(valor) FROM pagamento WHERE id_pedido = ?', [$pt])->fetchColumn() === 82.8, 'taxa não entra como venda (pagamento do pedido = 82,80)');
 
+echo "== Telefone digitado de qualquer jeito ==" . PHP_EOL;
+check(ValidationService::normalizarTelefone('21999999999') === '(+55)21-999999999', 'só DDD + número vira (+55)XX-XXXXXXXXX');
+check(ValidationService::normalizarTelefone('(21) 99999-9999') === '(+55)21-999999999', 'com parênteses, espaço e hífen');
+check(ValidationService::normalizarTelefone('+55 21 3333-4444') === '(+55)21-33334444', 'fixo de 8 dígitos com +55');
+check(ValidationService::normalizarTelefone('(+55)21-999999999') === '(+55)21-999999999', 'formato antigo continua valendo');
+check(ValidationService::normalizarTelefone('99999') === null && ValidationService::normalizarTelefone('abc') === null, 'número incompleto é recusado');
+$r = PedidoController::criarManual(['canal' => 'delivery_proprio', 'nome_cliente' => 'Teste Fone', 'telefone_cliente' => '21988887777', 'endereco_entrega' => 'Rua A, 1',
+    'itens' => [['id_produto' => 3, 'quantidade' => 1]], 'pagamentos' => [['forma' => 'pix', 'valor' => 9999]]], $MASTER);
+check(!$r['sucesso'] || $r['dados']['telefone_cliente'] === '(+55)21-988887777', 'pedido guarda o telefone normalizado');
+if ($r['sucesso']) { PedidoController::mudarStatus(['id_pedido' => $r['dados']['id_pedido'], 'status' => 'cancelado'], $MASTER); }
+
 echo "== Garçom escolhido no pedido da mesa ==" . PHP_EOL;
 $r = PedidoController::criarManual(['canal' => 'mesa', 'id_mesa' => 4, 'id_garcom' => 1, 'itens' => [['id_produto' => 3, 'quantidade' => 1]]], $MASTER); $pg4 = $r['dados']['id_pedido'];
 check($r['sucesso'] && $r['dados']['id_garcom'] === 1 && $r['dados']['garcom'] === 'Marcos Lima', 'pedido de mesa guarda o garçom que atende');
