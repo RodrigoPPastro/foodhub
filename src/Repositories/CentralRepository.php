@@ -34,10 +34,36 @@ class CentralRepository
         return self::consulta('SELECT * FROM usuario_plataforma WHERE id_admin = :i', ['i' => $id])->fetch() ?: null;
     }
 
-    public static function criarAdmin(string $nome, string $email, string $hash): int
+    public static function criarAdmin(string $nome, string $email, string $hash, string $papel = 'completo', bool $trocarSenha = false): int
     {
-        self::consulta('INSERT INTO usuario_plataforma (nome, email, senha_hash) VALUES (:n, :e, :h)', ['n' => $nome, 'e' => $email, 'h' => $hash]);
+        self::consulta('INSERT INTO usuario_plataforma (nome, email, senha_hash, papel, trocar_senha) VALUES (:n, :e, :h, :p, :t)',
+            ['n' => $nome, 'e' => $email, 'h' => $hash, 'p' => $papel, 't' => $trocarSenha ? 1 : 0]);
         return (int) self::pdo()->lastInsertId();
+    }
+
+    public static function listarAdmins(): array
+    {
+        return self::consulta('SELECT id_admin, nome, email, ativo, papel, trocar_senha, totp_ativo, ultimo_acesso, data_criacao FROM usuario_plataforma ORDER BY ativo DESC, nome')->fetchAll();
+    }
+
+    public static function contarAdminsCompletosAtivos(int $ignorarId = 0): int
+    {
+        return (int) self::consulta("SELECT COUNT(*) FROM usuario_plataforma WHERE ativo = 1 AND papel = 'completo' AND id_admin <> :i", ['i' => $ignorarId])->fetchColumn();
+    }
+
+    public static function definirPapelAdmin(int $id, string $papel): void
+    {
+        self::consulta('UPDATE usuario_plataforma SET papel = :p WHERE id_admin = :i', ['p' => $papel, 'i' => $id]);
+    }
+
+    public static function definirAtivoAdmin(int $id, bool $ativo): void
+    {
+        self::consulta('UPDATE usuario_plataforma SET ativo = :a WHERE id_admin = :i', ['a' => $ativo ? 1 : 0, 'i' => $id]);
+    }
+
+    public static function definirSenhaAdmin(int $id, string $hash, bool $trocar): void
+    {
+        self::consulta('UPDATE usuario_plataforma SET senha_hash = :h, trocar_senha = :t WHERE id_admin = :i', ['h' => $hash, 't' => $trocar ? 1 : 0, 'i' => $id]);
     }
 
     public static function registrarAcessoAdmin(int $id): void

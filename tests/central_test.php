@@ -132,6 +132,80 @@ CentralRepository::totpDesativar($ADMIN);
 $adm = CentralRepository::adminPorId($ADMIN);
 check((int) $adm['totp_ativo'] === 0 && $adm['totp_segredo'] === null, 'reset (celular perdido) limpa tudo');
 
+echo "== Administradores da Central (papéis, senha, 2FA) ==" . PHP_EOL;
+require_once __DIR__ . '/../src/Services/AdminCentralService.php';
+require_once __DIR__ . '/../src/Services/CentralSessao.php';
+$ult = fn() => $q('SELECT * FROM auditoria_plataforma ORDER BY id_auditoria DESC LIMIT 1')->fetch();
+check(erroDe(fn() => AdminCentralService::criar('', 'x@y.com', 'completo', $ADMIN)) !== null, 'nome vazio é recusado');
+check(erroDe(fn() => AdminCentralService::criar('Sócio', 'email-ruim', 'completo', $ADMIN)) !== null, 'e-mail inválido é recusado');
+check(erroDe(fn() => AdminCentralService::criar('Sócio', 'socio@x.com', 'dono', $ADMIN)) !== null, 'papel inexistente é recusado');
+check(erroDe(fn() => AdminCentralService::criar('Outro', 'A@B.com', 'completo', $ADMIN)) !== null, 'e-mail repetido é recusado (sem diferenciar maiúsculas)');
+$n = AdminCentralService::criar('Sócio Consulta', 'Socio@X.com', 'consulta', $ADMIN);
+$soc = CentralRepository::adminPorId($n['id']);
+check(strlen($n['senha']) >= 12 && $soc['email'] === 'socio@x.com' && $soc['papel'] === 'consulta' && (int) $soc['trocar_senha'] === 1, 'cria com senha temporária, papel e troca obrigatória');
+check($soc['senha_hash'] !== $n['senha'] && PasswordService::verify($n['senha'], $soc['senha_hash']), 'senha guardada só como hash');
+check($ult()['acao'] === 'admin_criado' && (int) $ult()['id_admin'] === $ADMIN && strpos($ult()['detalhe'], $n['senha']) === false, 'auditoria registra quem criou, sem a senha');
+
+// ninguém se rebaixa/desativa; sempre sobra um completo
+check(erroDe(fn() => AdminCentralService::alterarPapel($ADMIN, 'consulta', $ADMIN)) !== null, 'não muda o próprio papel');
+check(erroDe(fn() => AdminCentralService::alterarAtivo($ADMIN, false, $ADMIN)) !== null, 'não desativa a si mesmo');
+$n2 = AdminCentralService::criar('Segundo Completo', 'seg@x.com', 'completo', $ADMIN);
+AdminCentralService::alterarPapel($n['id'], 'completo', $ADMIN);
+check(CentralRepository::adminPorId($n['id'])['papel'] === 'completo' && $ult()['acao'] === 'admin_papel', 'muda papel e audita');
+AdminCentralService::alterarAtivo($n2['id'], false, $n['id']);
+check(erroDe(fn() => AdminCentralService::alterarAtivo($ADMIN, false, $n['id'])) === null, 'outro completo pode desativar o primeiro');
+check(erroDe(fn() => AdminCentralService::alterarAtivo($n['id'], false, $n['id'])) !== null, 'o último completo ativo não se desativa');
+AdminCentralService::alterarAtivo($ADMIN, true, $n['id']);
+check(erroDe(fn() => AdminCentralService::alterarPapel($n['id'], 'consulta', $ADMIN)) === null, 'com dois completos ativos, um pode virar consulta');
+AdminCentralService::alterarPapel($n['id'], 'completo', $ADMIN);
+
+// reset de senha e 2FA
+$antes = CentralRepository::adminPorId($n['id'])['senha_hash'];
+$nova = AdminCentralService::resetarSenha($n['id'], $ADMIN);
+$dep = CentralRepository::adminPorId($n['id']);
+check($dep['senha_hash'] !== $antes && PasswordService::verify($nova, $dep['senha_hash']) && (int) $dep['trocar_senha'] === 1 && $ult()['acao'] === 'admin_senha_reset', 'reset gera senha temporária nova e audita');
+CentralRepository::totpGuardarSegredo($n['id'], TotpService::gerarSegredo());
+CentralRepository::totpAtivar($n['id'], 1);
+AdminCentralService::resetar2fa($n['id'], $ADMIN);
+check((int) CentralRepository::adminPorId($n['id'])['totp_ativo'] === 0 && $ult()['acao'] === '2fa_resetado', 'reset do 2FA pela Central funciona e audita');
+
+// a própria pessoa troca a senha
+check(erroDe(fn() => AdminCentralService::trocarPropriaSenha($n['id'], 'errada-errada', 'NovaSenhaForte123', 'NovaSenhaForte123')) !== null, 'senha atual errada é recusada');
+check(erroDe(fn() => AdminCentralService::trocarPropriaSenha($n['id'], $nova, 'curta', 'curta')) !== null, 'senha nova curta é recusada');
+check(erroDe(fn() => AdminCentralService::trocarPropriaSenha($n['id'], $nova, 'NovaSenhaForte123', 'Diferente123456')) !== null, 'confirmação diferente é recusada');
+check(erroDe(fn() => AdminCentralService::trocarPropriaSenha($n['id'], $nova, $nova, $nova)) !== null, 'não reaproveita a senha atual');
+AdminCentralService::trocarPropriaSenha($n['id'], $nova, 'NovaSenhaForte123', 'NovaSenhaForte123');
+$dep = CentralRepository::adminPorId($n['id']);
+check((int) $dep['trocar_senha'] === 0 && PasswordService::verify('NovaSenhaForte123', $dep['senha_hash']) && $ult()['acao'] === 'senha_alterada', 'troca a senha, libera o acesso e audita');
+
+// papel "consulta" não altera nada
+$_SESSION = ['central_papel' => 'consulta'];
+check(CentralSessao::somenteConsulta(), 'papel consulta é reconhecido como somente leitura');
+$_SESSION = ['central_papel' => 'completo'];
+check(!CentralSessao::somenteConsulta(), 'papel completo pode alterar');
+$_SESSION = [];
+check(CentralSessao::somenteConsulta(), 'sem papel na sessão = somente leitura (fecha por padrão)');
+
+echo "== Modo suporte: ações ficam no nome do administrador ==" . PHP_EOL;
+require_once __DIR__ . '/../src/Services/SessionService.php';
+$contar = fn() => (int) $q("SELECT COUNT(*) FROM auditoria_plataforma WHERE acao = 'suporte_acao'")->fetchColumn();
+$_SESSION = ['suporte_admin_id' => $ADMIN, 'id_empresa' => 1];
+$_SERVER['SCRIPT_NAME'] = '/foodhub/public/api/pedidos.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$c0 = $contar(); SessionService::auditarSuporte();
+check($contar() === $c0, 'consultar (GET) não gera registro');
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = ['acao' => 'status', 'id_pedido' => '7', 'status' => 'cancelado', 'senha' => 'SEGREDO123', 'nome_cliente' => 'Fulano'];
+SessionService::auditarSuporte();
+$u = $ult();
+check($contar() === $c0 + 1 && (int) $u['id_admin'] === $ADMIN && (int) $u['id_empresa'] === 1, 'alteração em modo suporte é gravada com o admin e a empresa');
+check(strpos($u['detalhe'], 'pedidos.php') !== false && strpos($u['detalhe'], 'acao=status') !== false && strpos($u['detalhe'], 'id_pedido=7') !== false, 'detalhe diz a página, a ação e os ids');
+check(strpos($u['detalhe'], 'SEGREDO123') === false && strpos($u['detalhe'], 'Fulano') === false, 'senhas e dados pessoais NÃO vão para o log');
+$_SESSION = ['id_empresa' => 1];
+$c1 = $contar(); SessionService::auditarSuporte();
+check($contar() === $c1, 'fora do modo suporte nada é registrado');
+$_POST = []; $_SESSION = []; $_SERVER['REQUEST_METHOD'] = 'GET';
+
 echo PHP_EOL . ($falhou ? 'HOUVE FALHAS.' : 'TODOS OS TESTES DA CENTRAL PASSARAM.') . PHP_EOL;
 $raiz->exec('DROP DATABASE IF EXISTS foodhub_teste_central');
 exit($falhou ? 1 : 0);

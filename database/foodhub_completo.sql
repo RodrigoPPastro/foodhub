@@ -57,6 +57,8 @@ CREATE TABLE IF NOT EXISTS usuario_plataforma (
     email         VARCHAR(120) NOT NULL UNIQUE,
     senha_hash    VARCHAR(255) NOT NULL,
     ativo         TINYINT(1)   NOT NULL DEFAULT 1,
+    papel         ENUM('completo','consulta') NOT NULL DEFAULT 'completo',   -- consulta = só visualiza
+    trocar_senha  TINYINT(1)   NOT NULL DEFAULT 0,                           -- senha temporária: obriga a trocar no 1º acesso
     ultimo_acesso DATETIME     NULL,
     totp_segredo  VARCHAR(64)  NULL,                 -- 2FA por app autenticador (obrigatório na Central)
     totp_ativo    TINYINT(1)   NOT NULL DEFAULT 0,

@@ -25,7 +25,8 @@ CSRF em todo POST, bloqueio após 5 tentativas e **2FA obrigatório por app aute
 - **Planos e limites** (`plano`): máx. funcionários e mesas, aplicados pelo `LimiteService`.
 - **Assinatura** (`assinatura`): plano, situação (teste/ativa/inadimplente/cancelada), mensalidade, vencimento.
 - **Suspender / reativar / cancelar**: empresa suspensa não entra e a sessão aberta cai em até 60 s.
-- **Entrar como suporte**: abre o sistema da empresa como o Master dela, com faixa vermelha; entrada e saída ficam na auditoria.
+- **Entrar como suporte**: abre o sistema da empresa como o Master dela, com faixa vermelha; entrada e saída ficam na auditoria. Enquanto o modo suporte está ligado, **toda alteração (POST)** feita no sistema da empresa vira um registro `suporte_acao` na auditoria **com o nome do administrador** (página, ação e ids — nunca senhas nem dados pessoais). Hook: `SessionService::auditarSuporte()`.
+- **Administradores** (`administradores.php`): cada pessoa tem login, senha e 2FA próprios. Papéis: *completo* (altera tudo) e *consulta* (só visualiza; todo POST da Central é recusado com 403, inclusive entrar em modo suporte). Criar gera senha temporária mostrada uma vez (troca obrigatória no 1º acesso, `minha_senha.php`); também: mudar papel, desativar/reativar (acesso cai na hora), nova senha, resetar 2FA. Regras: ninguém muda o próprio papel nem se desativa; sempre sobra 1 completo ativo. Tudo auditado. Migração: `migracao_central.sql` (colunas `papel`, `trocar_senha`).
 - **Auditoria** (`auditoria_plataforma`): logins, mudanças e acessos de suporte.
 
 Primeiro administrador: `php database/seed_central.php voce@email.com "Seu Nome"` (a senha é gerada e mostrada uma vez).
@@ -58,3 +59,6 @@ php tests/smoke_test.php && php tests/financeiro_smoke_test.php
 ## Ainda não existe (próximas fases)
 Cobrança automática (hoje a assinatura é controlada à mão), uma pasta de fotos por empresa,
 subdomínio por empresa, backup agendado e a publicação (Oracle Cloud grátis → servidor pago quando fechar o 1º cliente).
+
+## Aviso de "pedido pronto" (som + mensagem)
+Quando um pedido lançado pela equipe (tablet/maquininha) fica **pronto**, o **caixa** (permissão *Fechamento de caixa*) e o **Master** recebem o aviso de todos os pedidos; o **garçom/atendente** recebe só os que ele lançou. `pedido.id_usuario_atendente` guarda quem lançou e `pedido.data_hora_pronto` a hora (carimbada em `PedidoRepository::atualizarStatus`). Tela: `assets/js/aviso_pronto.js` consulta `api/avisos_pedidos.php` a cada 8 s, mostra a mensagem e toca um bipe; cada pedido avisa uma vez por navegador. O aviso some quando o pedido é entregue/cancelado ou passa de 1 h. Navegadores só liberam som depois do primeiro toque na tela (há um botão *Som dos avisos* para ligar/desligar). Migração: `database/migracao_aviso_pronto.sql`.

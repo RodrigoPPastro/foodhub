@@ -19,6 +19,40 @@ class SessionService
             session_start();
         }
         self::checarExpiracaoPorInatividade();
+        self::auditarSuporte();
+    }
+
+    /**
+     * "Entrar como suporte": toda requisição que ALTERA dados (POST) feita pelo administrador da
+     * plataforma dentro do sistema de uma empresa vai para a auditoria da Central, com o NOME DELE
+     * (e não como se fosse o Master da loja). Só registra o que foi feito (página, ação e ids),
+     * nunca o conteúdo enviado — assim senhas e dados pessoais não vão para o log.
+     */
+    public static function auditarSuporte(): void
+    {
+        $idAdmin = (int) ($_SESSION['suporte_admin_id'] ?? 0);
+        if ($idAdmin <= 0 || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            return;
+        }
+        try {
+            $corpo = $_POST;
+            if ($corpo === []) {
+                $json = json_decode((string) file_get_contents('php://input'), true);
+                $corpo = is_array($json) ? $json : [];
+            }
+            $partes = [basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''))];
+            foreach ($corpo as $chave => $valor) {
+                $chave = (string) $chave;
+                if (is_scalar($valor) && ($chave === 'acao' || $chave === 'status' || $chave === 'canal' || strpos($chave, 'id_') === 0)) {
+                    $partes[] = $chave . '=' . mb_substr((string) $valor, 0, 30);
+                }
+            }
+            require_once __DIR__ . '/../Repositories/CentralRepository.php';
+            CentralRepository::registrarAuditoria($idAdmin, (int) ($_SESSION['id_empresa'] ?? 0) ?: null, 'suporte_acao',
+                implode(' ', $partes), $_SERVER['REMOTE_ADDR'] ?? null);
+        } catch (Throwable $e) {
+            error_log('[FoodHub] auditoria do suporte: ' . $e->getMessage());   // não derruba a tela
+        }
     }
 
     /**

@@ -38,8 +38,11 @@ class CentralSessao
         return isset($_SESSION['central_admin_id']);
     }
 
-    /** @param bool $semTotp true só na própria tela de configurar o 2FA */
-    public static function exigirLogin(bool $semTotp = false): void
+    /**
+     * @param bool $semTotp  true só na própria tela de configurar o 2FA
+     * @param bool $semTroca true só na tela de trocar a senha (senha temporária)
+     */
+    public static function exigirLogin(bool $semTotp = false, bool $semTroca = false): void
     {
         self::iniciar();
         if (!self::logado()) {
@@ -51,6 +54,12 @@ class CentralSessao
         if ($admin === null || !(int) $admin['ativo']) {
             self::sair();
             header('Location: /foodhub/public/central/login.php');
+            exit;
+        }
+        $_SESSION['central_papel'] = $admin['papel'];   // sempre o do banco: mudar o papel vale na hora
+        // senha temporária (conta nova ou senha resetada): precisa trocar antes de qualquer coisa
+        if (!$semTroca && (int) $admin['trocar_senha'] === 1) {
+            header('Location: /foodhub/public/central/minha_senha.php');
             exit;
         }
         // 2FA é obrigatório: quem ainda não ativou só consegue chegar na tela de configuração
@@ -177,13 +186,26 @@ class CentralSessao
         return '<input type="hidden" name="csrf" value="' . htmlspecialchars(self::csrf(), ENT_QUOTES) . '">';
     }
 
-    /** Aborta com 403 se a requisição não for POST com token válido. */
-    public static function exigirPostComCsrf(): void
+    /** Administrador com papel "consulta" só visualiza: não altera nada. */
+    public static function somenteConsulta(): bool
+    {
+        return ($_SESSION['central_papel'] ?? 'consulta') !== 'completo';
+    }
+
+    /**
+     * Aborta com 403 se a requisição não for POST com token válido — ou se o administrador é só de consulta.
+     * @param bool $permitirConsulta true só para ações da PRÓPRIA conta (2FA, trocar a própria senha)
+     */
+    public static function exigirPostComCsrf(bool $permitirConsulta = false): void
     {
         $token = (string) ($_POST['csrf'] ?? '');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !hash_equals(self::csrf(), $token)) {
             http_response_code(403);
             exit('Requisição inválida (token de segurança). Volte e tente de novo.');
+        }
+        if (!$permitirConsulta && self::somenteConsulta()) {
+            http_response_code(403);
+            exit('Seu acesso é somente de consulta: você pode ver, mas não alterar. Peça a um administrador completo.');
         }
     }
 

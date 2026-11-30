@@ -10,7 +10,7 @@ $jaAtivo = (int) $admin['totp_ativo'] === 1;
 $erro = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$jaAtivo) {
-    CentralSessao::exigirPostComCsrf();
+    CentralSessao::exigirPostComCsrf(true);
     $passo = $admin['totp_segredo'] ? TotpService::verificar($admin['totp_segredo'], (string) ($_POST['codigo'] ?? '')) : null;
     if ($passo === null) {
         $erro = 'Código incorreto. Confira se o relógio do celular está automático e tente o código atual.';

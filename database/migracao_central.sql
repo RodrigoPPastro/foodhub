@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS usuario_plataforma (
     email         VARCHAR(120) NOT NULL UNIQUE,
     senha_hash    VARCHAR(255) NOT NULL,
     ativo         TINYINT(1)   NOT NULL DEFAULT 1,
+    papel         ENUM('completo','consulta') NOT NULL DEFAULT 'completo',   -- consulta = só visualiza
+    trocar_senha  TINYINT(1)   NOT NULL DEFAULT 0,                           -- senha temporária: obriga a trocar no 1º acesso
     ultimo_acesso DATETIME     NULL,
     data_criacao  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -73,3 +75,7 @@ CREATE TABLE IF NOT EXISTS auditoria_plataforma (
 ALTER TABLE usuario_plataforma ADD COLUMN IF NOT EXISTS totp_segredo VARCHAR(64) NULL AFTER ultimo_acesso;
 ALTER TABLE usuario_plataforma ADD COLUMN IF NOT EXISTS totp_ativo TINYINT(1) NOT NULL DEFAULT 0 AFTER totp_segredo;
 ALTER TABLE usuario_plataforma ADD COLUMN IF NOT EXISTS totp_ultimo_passo BIGINT NOT NULL DEFAULT 0 AFTER totp_ativo;
+
+-- Papéis e troca obrigatória de senha (tela Administradores) — para bancos que já tinham a Central.
+ALTER TABLE usuario_plataforma ADD COLUMN IF NOT EXISTS papel ENUM('completo','consulta') NOT NULL DEFAULT 'completo' AFTER ativo;
+ALTER TABLE usuario_plataforma ADD COLUMN IF NOT EXISTS trocar_senha TINYINT(1) NOT NULL DEFAULT 0 AFTER papel;

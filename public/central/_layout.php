@@ -23,7 +23,7 @@ if (!function_exists('dataBr')) {
 $tituloCentral = $tituloCentral ?? 'Central';
 $ativoCentral  = $ativoCentral ?? '';
 $flash = CentralSessao::pegarFlash();
-$itens = ['empresas' => ['index.php', 'Empresas'], 'nova' => ['empresa_nova.php', 'Nova empresa'], 'planos' => ['planos.php', 'Planos'], 'auditoria' => ['auditoria.php', 'Auditoria'], 'seguranca' => ['2fa_config.php', 'Segurança (2FA)']];
+$itens = ['empresas' => ['index.php', 'Empresas'], 'nova' => ['empresa_nova.php', 'Nova empresa'], 'planos' => ['planos.php', 'Planos'], 'auditoria' => ['auditoria.php', 'Auditoria'], 'admins' => ['administradores.php', 'Administradores'], 'seguranca' => ['2fa_config.php', 'Segurança (2FA)'], 'senha' => ['minha_senha.php', 'Minha senha']];
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -66,6 +66,9 @@ $itens = ['empresas' => ['index.php', 'Empresas'], 'nova' => ['empresa_nova.php'
     </nav>
 </aside>
 <main class="c-main">
+<?php if (CentralSessao::somenteConsulta()): ?>
+    <div class="alert alert-warning py-2" role="status">Acesso somente de <strong>consulta</strong>: você pode ver tudo, mas não alterar.</div>
+<?php endif; ?>
 <?php if ($flash): ?>
     <div class="alert alert-<?= $flash['tipo'] === 'erro' ? 'danger' : 'success' ?>" role="alert"><?= h($flash['msg']) ?></div>
 <?php endif; ?>
