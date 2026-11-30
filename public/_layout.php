@@ -117,6 +117,12 @@ if (!function_exists('h')) {
     <?= $layoutHead ?>
 </head>
 <body class="<?= h(implode(' ', $_classesPerm)) ?>">
+<?php if (!empty($_SESSION['suporte_admin_id'])): ?>
+<div role="alert" style="background:#b3161b;color:#fff;padding:.45rem 1rem;text-align:center;font-weight:600;position:sticky;top:0;z-index:3000">
+    MODO SUPORTE — <?= h($_SESSION['suporte_empresa_nome'] ?? '') ?> (você é <?= h($_SESSION['suporte_admin_nome'] ?? '') ?>). Tudo fica registrado.
+    <a href="central/suporte_sair.php" style="color:#fff;text-decoration:underline;margin-left:.6rem">Sair do modo suporte</a>
+</div>
+<?php endif; ?>
 
 <!-- RF27: barra de acessibilidade (contraste + tamanho da fonte) -->
 <div class="acessib-bar" role="toolbar" aria-label="Opções de acessibilidade">

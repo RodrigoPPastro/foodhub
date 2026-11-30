@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/LimiteService.php';
+
 require_once __DIR__ . '/SessionService.php';
 require_once __DIR__ . '/../Models/Permissao.php';
 require_once __DIR__ . '/../Repositories/PermissaoRepository.php';
@@ -140,6 +142,10 @@ class PermissaoService
         }
         if ($u['perfil'] === 'master') {
             throw new RegraNegocioException('O Master tem acesso total; as permissões dele não são editáveis.');
+        }
+
+        if ($perfil === 'funcionario' && $u['perfil'] !== 'funcionario') {
+            LimiteService::exigirEspaco('funcionarios');   // limite do plano
         }
 
         $limpas = [];

@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/LimiteService.php';
+
 require_once __DIR__ . '/../Repositories/MesaRepository.php';
 require_once __DIR__ . '/../Repositories/PedidoRepository.php';
 require_once __DIR__ . '/RegraNegocioException.php';
@@ -94,6 +96,7 @@ class MesaService
             }
             MesaRepository::atualizar($id, $numero, $cap);
         } else {
+            LimiteService::exigirEspaco('mesas');   // limite do plano
             $id = MesaRepository::inserir($numero, $cap);
         }
         return ['id_mesa' => $id];

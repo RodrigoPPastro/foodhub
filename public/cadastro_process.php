@@ -24,6 +24,18 @@ if (!SessionService::estaAutenticado() && SessionService::resolverEmpresaPublica
     exit;
 }
 
+// Plano: funcionário novo só se o limite do plano permitir (antes de gravar qualquer coisa).
+if ($modoFuncionario) {
+    require_once __DIR__ . '/../src/Services/LimiteService.php';
+    try {
+        LimiteService::exigirEspaco('funcionarios');
+    } catch (RegraNegocioException $e) {
+        SessionService::setFlash('cadastro_erros', [$e->getMessage()]);
+        header('Location: ' . $voltar);
+        exit;
+    }
+}
+
 $dados = [
     'nome_completo'     => trim($_POST['nome_completo'] ?? ''),
     'data_nascimento'   => trim($_POST['data_nascimento'] ?? ''),
