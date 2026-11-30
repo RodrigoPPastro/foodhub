@@ -58,6 +58,9 @@ CREATE TABLE IF NOT EXISTS usuario_plataforma (
     senha_hash    VARCHAR(255) NOT NULL,
     ativo         TINYINT(1)   NOT NULL DEFAULT 1,
     ultimo_acesso DATETIME     NULL,
+    totp_segredo  VARCHAR(64)  NULL,                 -- 2FA por app autenticador (obrigatório na Central)
+    totp_ativo    TINYINT(1)   NOT NULL DEFAULT 0,
+    totp_ultimo_passo BIGINT   NOT NULL DEFAULT 0,   -- impede reutilizar o mesmo código
     data_criacao  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

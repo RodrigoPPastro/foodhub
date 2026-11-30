@@ -23,7 +23,7 @@ if (!function_exists('dataBr')) {
 $tituloCentral = $tituloCentral ?? 'Central';
 $ativoCentral  = $ativoCentral ?? '';
 $flash = CentralSessao::pegarFlash();
-$itens = ['empresas' => ['index.php', 'Empresas'], 'nova' => ['empresa_nova.php', 'Nova empresa'], 'planos' => ['planos.php', 'Planos'], 'auditoria' => ['auditoria.php', 'Auditoria']];
+$itens = ['empresas' => ['index.php', 'Empresas'], 'nova' => ['empresa_nova.php', 'Nova empresa'], 'planos' => ['planos.php', 'Planos'], 'auditoria' => ['auditoria.php', 'Auditoria'], 'seguranca' => ['2fa_config.php', 'Segurança (2FA)']];
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">

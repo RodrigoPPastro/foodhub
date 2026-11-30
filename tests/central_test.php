@@ -19,6 +19,7 @@ $raiz->exec($sql);
 
 require_once __DIR__ . '/../src/Services/EmpresaService.php';
 require_once __DIR__ . '/../src/Services/AuthService.php';
+require_once __DIR__ . '/../src/Services/TotpService.php';
 require_once __DIR__ . '/../src/Services/TwoFactorService.php';
 require_once __DIR__ . '/../src/Services/PermissaoService.php';
 require_once __DIR__ . '/../src/Controllers/PedidoController.php';
@@ -112,6 +113,24 @@ echo "== Busca na Central ==" . PHP_EOL;
 check(count(CentralRepository::empresas('pizza')) === 1 && count(CentralRepository::empresas('', 'suspensa')) === 0 && count(CentralRepository::empresas()) === 2, 'busca por nome e filtro por situação');
 $lista = CentralRepository::empresa($ID);
 check((int) $lista['equipe'] === 5 && $lista['plano_nome'] === 'Completo', 'ficha da empresa traz equipe (1 master + 4 func.) e plano');
+
+echo "== 2FA (TOTP) da Central ==" . PHP_EOL;
+$seg = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';   // vetor de teste oficial da RFC 6238
+check(TotpService::codigo($seg, 59) === '287082' && TotpService::codigo($seg, 1111111109) === '081804', 'gera os códigos oficiais da RFC 6238');
+check(TotpService::verificar($seg, '287 082', 0, 59) === 1, 'aceita o código certo (com espaço) no passo certo');
+check(TotpService::verificar($seg, '287082', 1, 59) === null, 'o mesmo código não vale duas vezes (anti-repetição)');
+check(TotpService::verificar($seg, '287082', 0, 59 + 30) === 1 && TotpService::verificar($seg, '287082', 0, 59 + 90) === null, 'tolerância de 1 passo (30 s), não mais que isso');
+check(TotpService::verificar($seg, 'abcdef', 0, 59) === null && TotpService::verificar($seg, '12345', 0, 59) === null, 'lixo e tamanho errado são recusados');
+$s1 = TotpService::gerarSegredo();
+check(strlen($s1) === 32 && preg_match('/^[A-Z2-7]{32}$/', $s1) && $s1 !== TotpService::gerarSegredo(), 'segredo novo tem 32 letras base32 e muda a cada vez');
+CentralRepository::totpGuardarSegredo($ADMIN, $s1);
+$p = TotpService::verificar($s1, TotpService::codigo($s1));
+CentralRepository::totpAtivar($ADMIN, $p);
+$adm = CentralRepository::adminPorId($ADMIN);
+check((int) $adm['totp_ativo'] === 1 && (int) $adm['totp_ultimo_passo'] === $p, 'ativação grava segredo, estado e último passo');
+CentralRepository::totpDesativar($ADMIN);
+$adm = CentralRepository::adminPorId($ADMIN);
+check((int) $adm['totp_ativo'] === 0 && $adm['totp_segredo'] === null, 'reset (celular perdido) limpa tudo');
 
 echo PHP_EOL . ($falhou ? 'HOUVE FALHAS.' : 'TODOS OS TESTES DA CENTRAL PASSARAM.') . PHP_EOL;
 $raiz->exec('DROP DATABASE IF EXISTS foodhub_teste_central');

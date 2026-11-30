@@ -68,3 +68,8 @@ CREATE TABLE IF NOT EXISTS auditoria_plataforma (
     INDEX idx_audit_data (data_hora)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+
+-- 2FA (app autenticador) dos administradores da Central — para bancos que já tinham a Central sem ele.
+ALTER TABLE usuario_plataforma ADD COLUMN IF NOT EXISTS totp_segredo VARCHAR(64) NULL AFTER ultimo_acesso;
+ALTER TABLE usuario_plataforma ADD COLUMN IF NOT EXISTS totp_ativo TINYINT(1) NOT NULL DEFAULT 0 AFTER totp_segredo;
+ALTER TABLE usuario_plataforma ADD COLUMN IF NOT EXISTS totp_ultimo_passo BIGINT NOT NULL DEFAULT 0 AFTER totp_ativo;

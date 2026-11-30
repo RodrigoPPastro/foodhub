@@ -50,6 +50,27 @@ class CentralRepository
         self::consulta('UPDATE usuario_plataforma SET senha_hash = :h WHERE id_admin = :i', ['h' => $hash, 'i' => $id]);
     }
 
+    public static function totpGuardarSegredo(int $id, string $segredo): void
+    {
+        self::consulta('UPDATE usuario_plataforma SET totp_segredo = :s, totp_ativo = 0, totp_ultimo_passo = 0 WHERE id_admin = :i', ['s' => $segredo, 'i' => $id]);
+    }
+
+    public static function totpAtivar(int $id, int $passo): void
+    {
+        self::consulta('UPDATE usuario_plataforma SET totp_ativo = 1, totp_ultimo_passo = :p WHERE id_admin = :i', ['p' => $passo, 'i' => $id]);
+    }
+
+    public static function totpRegistrarPasso(int $id, int $passo): void
+    {
+        self::consulta('UPDATE usuario_plataforma SET totp_ultimo_passo = :p WHERE id_admin = :i', ['p' => $passo, 'i' => $id]);
+    }
+
+    /** Recuperação (celular perdido): feita só pelo terminal do servidor, com seed_central.php --reset-2fa. */
+    public static function totpDesativar(int $id): void
+    {
+        self::consulta('UPDATE usuario_plataforma SET totp_segredo = NULL, totp_ativo = 0, totp_ultimo_passo = 0 WHERE id_admin = :i', ['i' => $id]);
+    }
+
     /* ── Planos ────────────────────────────────────────────────────── */
 
     public static function planos(bool $soAtivos = false): array

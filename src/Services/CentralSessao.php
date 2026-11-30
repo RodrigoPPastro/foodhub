@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../Repositories/CentralRepository.php';
 require_once __DIR__ . '/PasswordService.php';
+require_once __DIR__ . '/TotpService.php';
 
 /**
  * Sessão da CENTRAL DE CONTROLE. Fica em um cookie PRÓPRIO (FHCENTRAL), separado do cookie do
@@ -37,7 +38,8 @@ class CentralSessao
         return isset($_SESSION['central_admin_id']);
     }
 
-    public static function exigirLogin(): void
+    /** @param bool $semTotp true só na própria tela de configurar o 2FA */
+    public static function exigirLogin(bool $semTotp = false): void
     {
         self::iniciar();
         if (!self::logado()) {
@@ -49,6 +51,11 @@ class CentralSessao
         if ($admin === null || !(int) $admin['ativo']) {
             self::sair();
             header('Location: /foodhub/public/central/login.php');
+            exit;
+        }
+        // 2FA é obrigatório: quem ainda não ativou só consegue chegar na tela de configuração
+        if (!$semTotp && !(int) $admin['totp_ativo']) {
+            header('Location: /foodhub/public/central/2fa_config.php');
             exit;
         }
     }
@@ -63,7 +70,7 @@ class CentralSessao
         return (string) ($_SESSION['central_admin_nome'] ?? '');
     }
 
-    /** @return string 'ok' | 'invalido' | 'bloqueado' */
+    /** @return string 'ok' | '2fa' (falta o código do app) | 'invalido' | 'bloqueado' */
     public static function entrar(string $email, string $senha): string
     {
         self::iniciar();
@@ -85,6 +92,55 @@ class CentralSessao
             usleep(400000);
             return 'invalido';
         }
+        if ((int) $admin['totp_ativo'] === 1) {
+            // senha certa, falta o código do app: ainda NÃO está logado
+            $_SESSION['central_pre_id'] = (int) $admin['id_admin'];
+            $_SESSION['central_pre_ate'] = time() + 300;
+            return '2fa';
+        }
+        self::completarLogin($admin);
+        return 'ok';
+    }
+
+    public static function aguardandoCodigo(): bool
+    {
+        return isset($_SESSION['central_pre_id']) && ($_SESSION['central_pre_ate'] ?? 0) > time();
+    }
+
+    /** Segundo passo do login. @return string 'ok' | 'invalido' | 'bloqueado' | 'expirou' */
+    public static function verificarCodigo(string $codigo): string
+    {
+        self::iniciar();
+        if (($_SESSION['central_bloqueado_ate'] ?? 0) > time()) {
+            return 'bloqueado';
+        }
+        if (!self::aguardandoCodigo()) {
+            unset($_SESSION['central_pre_id'], $_SESSION['central_pre_ate']);
+            return 'expirou';
+        }
+        $admin = CentralRepository::adminPorId((int) $_SESSION['central_pre_id']);
+        $passo = ($admin && (int) $admin['ativo'] === 1 && $admin['totp_segredo'])
+            ? TotpService::verificar($admin['totp_segredo'], $codigo, (int) $admin['totp_ultimo_passo']) : null;
+        if ($passo === null) {
+            $_SESSION['central_falhas'] = ($_SESSION['central_falhas'] ?? 0) + 1;
+            if ($_SESSION['central_falhas'] >= self::MAX_FALHAS) {
+                $_SESSION['central_bloqueado_ate'] = time() + self::BLOQUEIO_SEG;
+                $_SESSION['central_falhas'] = 0;
+                CentralRepository::registrarAuditoria((int) $_SESSION['central_pre_id'], null, 'login_bloqueado', 'Muitos códigos 2FA errados', self::ip());
+                unset($_SESSION['central_pre_id'], $_SESSION['central_pre_ate']);
+                return 'bloqueado';
+            }
+            usleep(400000);
+            return 'invalido';
+        }
+        CentralRepository::totpRegistrarPasso((int) $admin['id_admin'], $passo);
+        unset($_SESSION['central_pre_id'], $_SESSION['central_pre_ate']);
+        self::completarLogin($admin);
+        return 'ok';
+    }
+
+    private static function completarLogin(array $admin): void
+    {
         session_regenerate_id(true);
         $_SESSION['central_admin_id'] = (int) $admin['id_admin'];
         $_SESSION['central_admin_nome'] = $admin['nome'];
@@ -92,7 +148,6 @@ class CentralSessao
         $_SESSION['central_falhas'] = 0;
         CentralRepository::registrarAcessoAdmin((int) $admin['id_admin']);
         CentralRepository::registrarAuditoria((int) $admin['id_admin'], null, 'login', null, self::ip());
-        return 'ok';
     }
 
     public static function sair(): void

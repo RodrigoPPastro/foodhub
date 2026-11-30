@@ -19,7 +19,7 @@ CPF, e-mail, número de mesa, nome de categoria/insumo/garçom e 1 fechamento de
 
 ## Central de controle (Fase 2)
 `/foodhub/public/central/` — login próprio (tabela `usuario_plataforma`, cookie `FHCENTRAL` separado),
-CSRF em todo POST, bloqueio após 5 tentativas.
+CSRF em todo POST, bloqueio após 5 tentativas e **2FA obrigatório por app autenticador** (TOTP; sem 2FA ativo o admin só chega na tela de configuração; celular perdido: `php database/seed_central.php email --reset-2fa` no servidor).
 - **Empresas**: indicadores (ativas, em teste, MRR, vencendo), busca/filtro, ficha da empresa.
 - **Nova empresa**: cria empresa + Master (login/senha provisórios mostrados uma vez + respostas do 2FA) + assinatura em teste de 14 dias; opção de copiar cardápio/estoque/mesas de exemplo.
 - **Planos e limites** (`plano`): máx. funcionários e mesas, aplicados pelo `LimiteService`.
@@ -56,5 +56,5 @@ php tests/smoke_test.php && php tests/financeiro_smoke_test.php
 ```
 
 ## Ainda não existe (próximas fases)
-Cobrança automática (hoje a assinatura é controlada à mão), 2FA para a Central, uma pasta de fotos por empresa,
+Cobrança automática (hoje a assinatura é controlada à mão), uma pasta de fotos por empresa,
 subdomínio por empresa, backup agendado e a publicação (Oracle Cloud grátis → servidor pago quando fechar o 1º cliente).
