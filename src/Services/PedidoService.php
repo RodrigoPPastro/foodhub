@@ -200,6 +200,7 @@ class PedidoService
         return self::criar([
             'canal' => $canal,
             'id_usuario_cliente' => null,
+            'id_usuario_atendente' => $idUsuarioOperador,
             'id_mesa' => $canal === 'mesa' ? (int) ($e['id_mesa'] ?? 0) : null,
             'id_garcom' => $canal === 'mesa' ? ((int) ($e['id_garcom'] ?? 0) ?: null) : null,
             'nome_cliente' => $e['nome_cliente'] ?? '',
@@ -402,6 +403,7 @@ class PedidoService
         $idPedido = Transacao::executar(function () use ($d, $canal, $idMesa, $idGarcomPedido, $agora, $totalCentavos, $nome, $telefone, $endereco, $observacao, $linhas, $pagamentos, $formaIntegral, $temPreparo, $presencial) {
             $id = PedidoRepository::inserir([
                 'id_usuario_cliente' => $d['id_usuario_cliente'] ?? null,
+                'id_usuario_atendente' => $d['id_usuario_atendente'] ?? null,
                 'id_mesa' => $idMesa, 'id_garcom' => $idGarcomPedido, 'data_hora' => $agora, 'canal' => $canal,
                 'plataforma_externa' => $d['plataforma_externa'] ?? null,
                 'id_pedido_externo' => $d['id_pedido_externo'] ?? null,

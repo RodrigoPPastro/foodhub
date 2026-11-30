@@ -284,8 +284,10 @@ CREATE TABLE IF NOT EXISTS pedido (
     id_entregador               INT          NULL,
     id_mesa                     INT          NULL,
     id_garcom                   INT          NULL,    -- garçom que atende a mesa (recebe a taxa de serviço)
+    id_usuario_atendente        INT          NULL,    -- quem lançou o pedido (garçom/atendente): recebe o aviso de "pronto"
     data_hora                   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     data_hora_inicio_preparo    DATETIME     NULL,    -- base do destaque de atraso
+    data_hora_pronto            DATETIME     NULL,    -- quando ficou "pronto" (base do aviso ao caixa e ao atendente)
     canal                       VARCHAR(30)  NOT NULL,
     status                      ENUM('novo','em preparo','pronto','saiu','entregue','cancelado') NOT NULL DEFAULT 'novo',
     plataforma_externa          VARCHAR(30)  NULL,
@@ -301,6 +303,7 @@ CREATE TABLE IF NOT EXISTS pedido (
     CONSTRAINT fk_pedido_cliente    FOREIGN KEY (id_usuario_cliente) REFERENCES usuario(id_usuario) ON DELETE SET NULL,
     CONSTRAINT fk_pedido_entregador FOREIGN KEY (id_entregador)      REFERENCES entregador(id_entregador) ON DELETE SET NULL,
     CONSTRAINT fk_pedido_mesa       FOREIGN KEY (id_mesa)            REFERENCES mesa(id_mesa) ON DELETE SET NULL,
+    CONSTRAINT fk_pedido_atendente  FOREIGN KEY (id_usuario_atendente) REFERENCES usuario(id_usuario) ON DELETE SET NULL,
     CONSTRAINT fk_pedido_canal      FOREIGN KEY (canal)              REFERENCES canal_venda(codigo),
     UNIQUE KEY uq_pedido_externo_emp (id_empresa, plataforma_externa, id_pedido_externo),
     INDEX idx_pedido_empresa_data (id_empresa, data_hora),

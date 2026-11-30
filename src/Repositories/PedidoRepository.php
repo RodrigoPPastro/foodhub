@@ -5,6 +5,7 @@ require_once __DIR__ . '/../Services/TenantContext.php';
 require_once __DIR__ . '/../Models/PedidoStatus.php';
 require_once __DIR__ . '/../Models/SetorPreparo.php';
 require_once __DIR__ . '/Transacao.php';
+require_once __DIR__ . '/../Services/PeriodoService.php';
 
 /** RF17–RF21 — PEDIDO e ITEM_PEDIDO. */
 class PedidoRepository
@@ -23,11 +24,11 @@ class PedidoRepository
     {
         $pdo = Database::getConnection();
         $pdo->prepare(
-            'INSERT INTO pedido (id_empresa, id_usuario_cliente, id_mesa, id_garcom, data_hora, canal, status, plataforma_externa, id_pedido_externo,
+            'INSERT INTO pedido (id_empresa, id_usuario_cliente, id_usuario_atendente, id_mesa, id_garcom, data_hora, canal, status, plataforma_externa, id_pedido_externo,
                                  valor_total, nome_cliente, telefone_cliente, endereco_entrega, observacao)
-             VALUES (:emp, :cliente, :mesa, :garcom, :data_hora, :canal, :status, :plataforma, :externo, :total, :nome, :telefone, :endereco, :obs)'
+             VALUES (:emp, :cliente, :atendente, :mesa, :garcom, :data_hora, :canal, :status, :plataforma, :externo, :total, :nome, :telefone, :endereco, :obs)'
         )->execute([
-            'emp' => TenantContext::id(), 'cliente' => $d['id_usuario_cliente'], 'mesa' => $d['id_mesa'], 'garcom' => $d['id_garcom'] ?? null, 'data_hora' => $d['data_hora'],
+            'emp' => TenantContext::id(), 'cliente' => $d['id_usuario_cliente'], 'atendente' => $d['id_usuario_atendente'] ?? null, 'mesa' => $d['id_mesa'], 'garcom' => $d['id_garcom'] ?? null, 'data_hora' => $d['data_hora'],
             'canal' => $d['canal'], 'status' => PedidoStatus::NOVO,
             'plataforma' => $d['plataforma_externa'], 'externo' => $d['id_pedido_externo'],
             'total' => $d['valor_total'], 'nome' => $d['nome_cliente'], 'telefone' => $d['telefone_cliente'],
@@ -211,6 +212,11 @@ class PedidoRepository
     public static function atualizarStatus(int $id, string $status, ?string $inicioPreparo = null): void
     {
         $pdo = Database::getConnection();
+        if ($status === PedidoStatus::PRONTO) {
+            // Marca a hora em que ficou pronto: é daqui que nasce o aviso ao caixa e ao atendente.
+            $pdo->prepare('UPDATE pedido SET data_hora_pronto = :h WHERE id_pedido = :id AND id_empresa = :emp')
+                ->execute(['h' => PeriodoService::agora()->format('Y-m-d H:i:s'), 'id' => $id, 'emp' => TenantContext::id()]);
+        }
         if ($inicioPreparo !== null) {
             $pdo->prepare('UPDATE pedido SET status = :s, data_hora_inicio_preparo = :i WHERE id_pedido = :id AND id_empresa = :emp')
                 ->execute(['s' => $status, 'i' => $inicioPreparo, 'id' => $id, 'emp' => TenantContext::id()]);
@@ -325,5 +331,27 @@ class PedidoRepository
             $mapa[$l['status']] = (int) $l['total'];
         }
         return $mapa;
+    }
+
+    /**
+     * Pedidos que estão "prontos" agora e foram lançados pela equipe (tablet/maquininha), para o aviso sonoro.
+     * @param int|null $idAtendente  só os lançados por este usuário; null = todos (caixa/Master)
+     */
+    public static function prontosParaAviso(?int $idAtendente, string $desde): array
+    {
+        $sql = "SELECT p.id_pedido, p.canal, p.data_hora_pronto, p.nome_cliente, p.id_usuario_atendente,
+                       m.numero AS mesa_numero, u.nome_completo AS atendente_nome
+                FROM pedido p
+                LEFT JOIN mesa m ON m.id_mesa = p.id_mesa
+                LEFT JOIN usuario u ON u.id_usuario = p.id_usuario_atendente
+                WHERE p.id_empresa = :emp AND p.status = 'pronto' AND p.id_usuario_atendente IS NOT NULL
+                  AND p.data_hora_pronto >= :desde"
+            . ($idAtendente !== null ? ' AND p.id_usuario_atendente = :at' : '')
+            . ' ORDER BY p.data_hora_pronto, p.id_pedido LIMIT 50';
+        $par = ['emp' => TenantContext::id(), 'desde' => $desde];
+        if ($idAtendente !== null) { $par['at'] = $idAtendente; }
+        $stmt = Database::getConnection()->prepare($sql);
+        $stmt->execute($par);
+        return $stmt->fetchAll();
     }
 }

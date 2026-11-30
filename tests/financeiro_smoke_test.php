@@ -25,7 +25,7 @@ if (!class_exists('Database')) {
                         estoque_atual REAL, estoque_minimo REAL, custo_unitario REAL);
                     CREATE TABLE produto_insumo (id_produto INTEGER, id_insumo INTEGER, quantidade_utilizada REAL);
                     CREATE TABLE pedido (id_pedido INTEGER PRIMARY KEY AUTOINCREMENT, id_empresa INTEGER DEFAULT 1, data_hora TEXT, canal TEXT,
-                        status TEXT, valor_total REAL, id_usuario_cliente INTEGER, id_mesa INTEGER, id_entregador INTEGER,
+                        status TEXT, valor_total REAL, id_usuario_cliente INTEGER, id_usuario_atendente INTEGER, data_hora_pronto TEXT, id_mesa INTEGER, id_entregador INTEGER,
                         plataforma_externa TEXT, id_pedido_externo TEXT, nome_cliente TEXT, telefone_cliente TEXT,
                         endereco_entrega TEXT, observacao TEXT, estoque_baixado INTEGER DEFAULT 0,
                         data_hora_inicio_preparo TEXT, sincronizado_status_externo INTEGER DEFAULT 0, id_garcom INTEGER);

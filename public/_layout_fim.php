@@ -25,6 +25,11 @@
 <?php if (SessionService::ehMaster() && !empty($_SESSION['mostrar_avisos'])): unset($_SESSION['mostrar_avisos']); ?>
 <script src="assets/js/avisos.js" data-auto="1"></script>
 <?php endif; ?>
+<?php
+require_once __DIR__ . '/../src/Services/AvisoProntoService.php';
+if (AvisoProntoService::escopo() !== null): ?>
+<script src="assets/js/aviso_pronto.js"></script>
+<?php endif; ?>
 <?php foreach (($layoutScripts ?? []) as $_src): ?>
 <script src="<?= h($_src) ?>"></script>
 <?php endforeach; ?>
