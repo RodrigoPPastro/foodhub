@@ -18,26 +18,27 @@ if (!class_exists('Database')) {
                 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
                 $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
                 $pdo->exec("
-                    CREATE TABLE usuario (id_usuario INTEGER PRIMARY KEY AUTOINCREMENT, nome_completo TEXT, login TEXT,
+                    CREATE TABLE usuario (id_usuario INTEGER PRIMARY KEY AUTOINCREMENT, id_empresa INTEGER DEFAULT 1, nome_completo TEXT, login TEXT,
                         email TEXT, telefone_celular TEXT, cpf TEXT, perfil TEXT, senha_hash TEXT, data_cadastro TEXT);
-                    CREATE TABLE produto (id_produto INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT);
-                    CREATE TABLE insumo (id_insumo INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT, unidade_medida TEXT,
+                    CREATE TABLE produto (id_produto INTEGER PRIMARY KEY AUTOINCREMENT, id_empresa INTEGER DEFAULT 1, nome TEXT);
+                    CREATE TABLE insumo (id_insumo INTEGER PRIMARY KEY AUTOINCREMENT, id_empresa INTEGER DEFAULT 1, nome TEXT, unidade_medida TEXT,
                         estoque_atual REAL, estoque_minimo REAL, custo_unitario REAL);
                     CREATE TABLE produto_insumo (id_produto INTEGER, id_insumo INTEGER, quantidade_utilizada REAL);
-                    CREATE TABLE pedido (id_pedido INTEGER PRIMARY KEY AUTOINCREMENT, data_hora TEXT, canal TEXT,
+                    CREATE TABLE pedido (id_pedido INTEGER PRIMARY KEY AUTOINCREMENT, id_empresa INTEGER DEFAULT 1, data_hora TEXT, canal TEXT,
                         status TEXT, valor_total REAL, id_usuario_cliente INTEGER, id_mesa INTEGER, id_entregador INTEGER,
                         plataforma_externa TEXT, id_pedido_externo TEXT, nome_cliente TEXT, telefone_cliente TEXT,
                         endereco_entrega TEXT, observacao TEXT, estoque_baixado INTEGER DEFAULT 0,
                         data_hora_inicio_preparo TEXT, sincronizado_status_externo INTEGER DEFAULT 0, id_garcom INTEGER);
-                    CREATE TABLE garcom (id_garcom INTEGER PRIMARY KEY, nome TEXT, ativo INTEGER DEFAULT 1);
+                    CREATE TABLE garcom (id_garcom INTEGER PRIMARY KEY, id_empresa INTEGER DEFAULT 1, nome TEXT, ativo INTEGER DEFAULT 1);
                     -- tabelas que o painel de pedidos (dashboard) consulta junto com o pedido
                     CREATE TABLE canal_venda (codigo TEXT PRIMARY KEY, rotulo TEXT, presencial INTEGER, externo INTEGER, ativo INTEGER DEFAULT 1,
                         comissao_percentual REAL DEFAULT 0, prazo_repasse_dias INTEGER DEFAULT 0);
-                    CREATE TABLE conta_financeira (id_conta INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT, descricao TEXT, categoria TEXT, pessoa TEXT,
+                    CREATE TABLE conta_financeira (id_conta INTEGER PRIMARY KEY AUTOINCREMENT, id_empresa INTEGER DEFAULT 1, tipo TEXT, descricao TEXT, categoria TEXT, pessoa TEXT,
                         valor REAL, valor_bruto REAL, comissao_percentual REAL, data_emissao TEXT, data_vencimento TEXT, data_baixa TEXT,
                         status TEXT DEFAULT 'aberta', id_pedido INTEGER UNIQUE, id_usuario_baixa INTEGER, observacao TEXT);
-                    CREATE TABLE mesa (id_mesa INTEGER PRIMARY KEY AUTOINCREMENT, numero INTEGER);
-                    CREATE TABLE entregador (id_entregador INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT);
+                    CREATE TABLE empresa_canal (id_empresa INTEGER, codigo TEXT, comissao_percentual REAL, prazo_repasse_dias INTEGER);
+                    CREATE TABLE mesa (id_mesa INTEGER PRIMARY KEY AUTOINCREMENT, id_empresa INTEGER DEFAULT 1, numero INTEGER);
+                    CREATE TABLE entregador (id_entregador INTEGER PRIMARY KEY AUTOINCREMENT, id_empresa INTEGER DEFAULT 1, nome TEXT);
                     CREATE TABLE notificacao_cliente (id_notificacao INTEGER PRIMARY KEY AUTOINCREMENT, id_pedido INTEGER,
                         tipo TEXT, canal TEXT, mensagem TEXT, data_hora_envio TEXT, status_envio TEXT);
                     CREATE TABLE item_pedido (id_item INTEGER PRIMARY KEY AUTOINCREMENT, id_pedido INTEGER,
@@ -46,7 +47,7 @@ if (!class_exists('Database')) {
                     CREATE TABLE forma_pagamento (id_forma_pagamento INTEGER PRIMARY KEY AUTOINCREMENT, descricao TEXT);
                     CREATE TABLE pagamento (id_pagamento INTEGER PRIMARY KEY AUTOINCREMENT, id_pedido INTEGER,
                         id_forma_pagamento INTEGER, valor REAL, data_hora TEXT);
-                    CREATE TABLE fechamento_caixa (id_fechamento INTEGER PRIMARY KEY AUTOINCREMENT,
+                    CREATE TABLE fechamento_caixa (id_fechamento INTEGER PRIMARY KEY AUTOINCREMENT, id_empresa INTEGER DEFAULT 1,
                         id_usuario_responsavel INTEGER, data_referencia TEXT UNIQUE, total_vendas REAL,
                         total_dinheiro REAL, total_cartao REAL, total_pix REAL, total_delivery REAL,
                         observacoes TEXT, detalhamento TEXT);
@@ -63,6 +64,9 @@ require_once __DIR__ . '/../src/Controllers/FechamentoCaixaController.php';
 require_once __DIR__ . '/../src/Controllers/RelatorioController.php';
 require_once __DIR__ . '/../src/Controllers/DashboardController.php';
 require_once __DIR__ . '/../src/Controllers/UsuarioExportacaoController.php';
+
+require_once __DIR__ . '/../src/Services/TenantContext.php';
+TenantContext::definir(1);   // multiempresa: o smoke roda como a empresa 1
 
 $falhou = false;
 function check($cond, string $label): void

@@ -1,6 +1,8 @@
 <?php
 
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../Services/TenantContext.php';
+require_once __DIR__ . '/UsuarioRepository.php';
 
 /** USUARIO_PERMISSAO — o que cada funcionário pode fazer em cada tela. */
 class PermissaoRepository
@@ -9,9 +11,10 @@ class PermissaoRepository
     public static function doUsuario(int $idUsuario): array
     {
         $stmt = Database::getConnection()->prepare(
-            'SELECT modulo, pode_ver, pode_incluir, pode_alterar, pode_excluir FROM usuario_permissao WHERE id_usuario = :u'
+            'SELECT up.modulo, up.pode_ver, up.pode_incluir, up.pode_alterar, up.pode_excluir FROM usuario_permissao up INNER JOIN usuario us ON us.id_usuario = up.id_usuario
+             WHERE up.id_usuario = :u AND us.id_empresa = :emp'
         );
-        $stmt->execute(['u' => $idUsuario]);
+        $stmt->execute(['u' => $idUsuario, 'emp' => TenantContext::id()]);
         $mapa = [];
         foreach ($stmt->fetchAll() as $l) {
             $mapa[$l['modulo']] = [
@@ -26,6 +29,9 @@ class PermissaoRepository
     public static function substituir(int $idUsuario, array $permissoes): void
     {
         $pdo = Database::getConnection();
+        if (UsuarioRepository::buscarPorId($idUsuario) === null) {
+            throw new RuntimeException('Usuário não pertence a esta empresa.');
+        }
         $pdo->prepare('DELETE FROM usuario_permissao WHERE id_usuario = :u')->execute(['u' => $idUsuario]);
         $ins = $pdo->prepare(
             'INSERT INTO usuario_permissao (id_usuario, modulo, pode_ver, pode_incluir, pode_alterar, pode_excluir)
@@ -39,14 +45,16 @@ class PermissaoRepository
 
     public static function definirPerfil(int $idUsuario, string $perfil): void
     {
-        Database::getConnection()->prepare("UPDATE usuario SET perfil = :p WHERE id_usuario = :u AND perfil <> 'master'")
-            ->execute(['p' => $perfil, 'u' => $idUsuario]);
+        Database::getConnection()->prepare("UPDATE usuario SET perfil = :p WHERE id_usuario = :u AND id_empresa = :emp AND perfil <> 'master'")
+            ->execute(['p' => $perfil, 'u' => $idUsuario, 'emp' => TenantContext::id()]);
     }
 
     public static function listarFuncionarios(): array
     {
-        return Database::getConnection()->query(
-            "SELECT id_usuario, nome_completo, login, email, data_cadastro FROM usuario WHERE perfil = 'funcionario' ORDER BY nome_completo"
-        )->fetchAll();
+        $stmt = Database::getConnection()->prepare(
+            "SELECT id_usuario, nome_completo, login, email, data_cadastro FROM usuario WHERE id_empresa = :emp AND perfil = 'funcionario' ORDER BY nome_completo"
+        );
+        $stmt->execute(['emp' => TenantContext::id()]);
+        return $stmt->fetchAll();
     }
 }

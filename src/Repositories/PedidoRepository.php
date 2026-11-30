@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../Services/TenantContext.php';
 require_once __DIR__ . '/../Models/PedidoStatus.php';
 require_once __DIR__ . '/../Models/SetorPreparo.php';
 require_once __DIR__ . '/Transacao.php';
@@ -22,11 +23,11 @@ class PedidoRepository
     {
         $pdo = Database::getConnection();
         $pdo->prepare(
-            'INSERT INTO pedido (id_usuario_cliente, id_mesa, id_garcom, data_hora, canal, status, plataforma_externa, id_pedido_externo,
+            'INSERT INTO pedido (id_empresa, id_usuario_cliente, id_mesa, id_garcom, data_hora, canal, status, plataforma_externa, id_pedido_externo,
                                  valor_total, nome_cliente, telefone_cliente, endereco_entrega, observacao)
-             VALUES (:cliente, :mesa, :garcom, :data_hora, :canal, :status, :plataforma, :externo, :total, :nome, :telefone, :endereco, :obs)'
+             VALUES (:emp, :cliente, :mesa, :garcom, :data_hora, :canal, :status, :plataforma, :externo, :total, :nome, :telefone, :endereco, :obs)'
         )->execute([
-            'cliente' => $d['id_usuario_cliente'], 'mesa' => $d['id_mesa'], 'garcom' => $d['id_garcom'] ?? null, 'data_hora' => $d['data_hora'],
+            'emp' => TenantContext::id(), 'cliente' => $d['id_usuario_cliente'], 'mesa' => $d['id_mesa'], 'garcom' => $d['id_garcom'] ?? null, 'data_hora' => $d['data_hora'],
             'canal' => $d['canal'], 'status' => PedidoStatus::NOVO,
             'plataforma' => $d['plataforma_externa'], 'externo' => $d['id_pedido_externo'],
             'total' => $d['valor_total'], 'nome' => $d['nome_cliente'], 'telefone' => $d['telefone_cliente'],
@@ -39,27 +40,32 @@ class PedidoRepository
     {
         $stmt = Database::getConnection()->prepare(
             'INSERT INTO item_pedido (id_pedido, id_produto, quantidade, preco_unitario, observacao, setor_preparo, status_item)
-             VALUES (:p, :prod, :q, :preco, :obs, :setor, :st)'
+             SELECT pd.id_pedido, pr.id_produto, :q, :preco, :obs, :setor, :st
+             FROM pedido pd INNER JOIN produto pr ON pr.id_empresa = pd.id_empresa
+             WHERE pd.id_pedido = :p AND pd.id_empresa = :emp AND pr.id_produto = :prod'
         );
         foreach ($itens as $i) {
-            $stmt->execute(['p' => $idPedido, 'prod' => $i['id_produto'], 'q' => $i['quantidade'], 'preco' => $i['preco_unitario'], 'obs' => $i['observacao'],
+            $stmt->execute(['emp' => TenantContext::id(), 'p' => $idPedido, 'prod' => $i['id_produto'], 'q' => $i['quantidade'], 'preco' => $i['preco_unitario'], 'obs' => $i['observacao'],
                             'setor' => $i['setor_preparo'] ?? SetorPreparo::COZINHA, 'st' => $i['status_item'] ?? SetorPreparo::ITEM_AGUARDANDO]);
+            if ($stmt->rowCount() === 0) {
+                throw new RuntimeException('Pedido ou produto não pertence a esta empresa.');
+            }
         }
     }
 
     /** Linha crua do pedido (com trava de linha opcional, para transições de status). */
     public static function buscarBruto(int $id, bool $travar = false): ?array
     {
-        $stmt = Database::getConnection()->prepare('SELECT * FROM pedido WHERE id_pedido = :id' . ($travar ? Transacao::travar() : ''));
-        $stmt->execute(['id' => $id]);
+        $stmt = Database::getConnection()->prepare('SELECT * FROM pedido WHERE id_pedido = :id AND id_empresa = :emp' . ($travar ? Transacao::travar() : ''));
+        $stmt->execute(['id' => $id, 'emp' => TenantContext::id()]);
         return $stmt->fetch() ?: null;
     }
 
     /** Pedido com mesa, entregador, cliente e valor já pago. */
     public static function buscar(int $id): ?array
     {
-        $stmt = Database::getConnection()->prepare(self::SELECT_BASE . ' WHERE p.id_pedido = :id');
-        $stmt->execute(['id' => $id]);
+        $stmt = Database::getConnection()->prepare(self::SELECT_BASE . ' WHERE p.id_pedido = :id AND p.id_empresa = :emp');
+        $stmt->execute(['id' => $id, 'emp' => TenantContext::id()]);
         return $stmt->fetch() ?: null;
     }
 
@@ -75,9 +81,10 @@ class PedidoRepository
             "SELECT ip.id_item, ip.id_pedido, ip.id_produto, pr.nome, ip.quantidade, ip.preco_unitario, ip.observacao,
                     ip.setor_preparo, ip.status_item, ip.data_hora_inicio_preparo
              FROM item_pedido ip INNER JOIN produto pr ON pr.id_produto = ip.id_produto
-             WHERE ip.id_pedido IN ($marc) ORDER BY ip.id_item"
+             INNER JOIN pedido pd ON pd.id_pedido = ip.id_pedido
+             WHERE pd.id_empresa = ? AND ip.id_pedido IN ($marc) ORDER BY ip.id_item"
         );
-        $stmt->execute($ids);
+        $stmt->execute(array_merge([TenantContext::id()], $ids));
         $porPedido = [];
         foreach ($stmt->fetchAll() as $l) {
             $porPedido[(int) $l['id_pedido']][] = $l;
@@ -88,13 +95,13 @@ class PedidoRepository
     /** Quadro: todos os em aberto (de qualquer dia) + entregues/cancelados a partir de $desde. */
     public static function listarQuadro(string $desde, ?string $canal = null): array
     {
-        $params = ['desde' => $desde];
+        $params = ['emp' => TenantContext::id(), 'desde' => $desde];
         $marc = [];
         foreach (PedidoStatus::EM_ABERTO as $i => $s) {
             $marc[] = ':s' . $i;
             $params['s' . $i] = $s;
         }
-        $sql = self::SELECT_BASE . ' WHERE (p.status IN (' . implode(',', $marc) . ') OR p.data_hora >= :desde)';
+        $sql = self::SELECT_BASE . ' WHERE p.id_empresa = :emp AND (p.status IN (' . implode(',', $marc) . ') OR p.data_hora >= :desde)';
         if ($canal !== null && $canal !== '') {
             $sql .= ' AND p.canal = :canal';
             $params['canal'] = $canal;
@@ -107,8 +114,8 @@ class PedidoRepository
     public static function listarPorStatus(array $status): array
     {
         $marc = implode(',', array_fill(0, count($status), '?'));
-        $stmt = Database::getConnection()->prepare(self::SELECT_BASE . " WHERE p.status IN ($marc) ORDER BY p.data_hora ASC, p.id_pedido ASC");
-        $stmt->execute(array_values($status));
+        $stmt = Database::getConnection()->prepare(self::SELECT_BASE . " WHERE p.id_empresa = ? AND p.status IN ($marc) ORDER BY p.data_hora ASC, p.id_pedido ASC");
+        $stmt->execute(array_merge([TenantContext::id()], array_values($status)));
         return $stmt->fetchAll();
     }
 
@@ -118,8 +125,8 @@ class PedidoRepository
      */
     public static function listarHistorico(string $de, string $ate, ?string $canal, string $busca, int $limite = 500): array
     {
-        $sql = self::SELECT_BASE . ' WHERE p.status IN (:e, :c) AND p.data_hora >= :de AND p.data_hora < :ate';
-        $params = ['e' => PedidoStatus::ENTREGUE, 'c' => PedidoStatus::CANCELADO, 'de' => $de, 'ate' => $ate];
+        $sql = self::SELECT_BASE . ' WHERE p.id_empresa = :emp AND p.status IN (:e, :c) AND p.data_hora >= :de AND p.data_hora < :ate';
+        $params = ['emp' => TenantContext::id(), 'e' => PedidoStatus::ENTREGUE, 'c' => PedidoStatus::CANCELADO, 'de' => $de, 'ate' => $ate];
         if ($canal !== null && $canal !== '') {
             $sql .= ' AND p.canal = :canal';
             $params['canal'] = $canal;
@@ -152,9 +159,10 @@ class PedidoRepository
         $stmt = Database::getConnection()->prepare(
             "SELECT pg.id_pedido, f.descricao AS forma, pg.valor FROM pagamento pg
              INNER JOIN forma_pagamento f ON f.id_forma_pagamento = pg.id_forma_pagamento
-             WHERE pg.id_pedido IN ($marc) ORDER BY pg.data_hora, pg.id_pagamento"
+             INNER JOIN pedido pd ON pd.id_pedido = pg.id_pedido
+             WHERE pd.id_empresa = ? AND pg.id_pedido IN ($marc) ORDER BY pg.data_hora, pg.id_pagamento"
         );
-        $stmt->execute($ids);
+        $stmt->execute(array_merge([TenantContext::id()], $ids));
         $porPedido = [];
         foreach ($stmt->fetchAll() as $l) {
             $porPedido[(int) $l['id_pedido']][] = ['forma' => $l['forma'], 'valor' => (float) $l['valor']];
@@ -164,7 +172,8 @@ class PedidoRepository
 
     public static function listarPorCliente(int $idUsuario, int $limite = 30): array
     {
-        $stmt = Database::getConnection()->prepare(self::SELECT_BASE . ' WHERE p.id_usuario_cliente = :u ORDER BY p.data_hora DESC, p.id_pedido DESC LIMIT :limite');
+        $stmt = Database::getConnection()->prepare(self::SELECT_BASE . ' WHERE p.id_empresa = :emp AND p.id_usuario_cliente = :u ORDER BY p.data_hora DESC, p.id_pedido DESC LIMIT :limite');
+        $stmt->bindValue(':emp', TenantContext::id(), PDO::PARAM_INT);
         $stmt->bindValue(':u', $idUsuario, PDO::PARAM_INT);
         $stmt->bindValue(':limite', $limite, PDO::PARAM_INT);
         $stmt->execute();
@@ -173,7 +182,8 @@ class PedidoRepository
 
     public static function listarRecentes(int $limite = 8): array
     {
-        $stmt = Database::getConnection()->prepare(self::SELECT_BASE . ' ORDER BY p.data_hora DESC, p.id_pedido DESC LIMIT :limite');
+        $stmt = Database::getConnection()->prepare(self::SELECT_BASE . ' WHERE p.id_empresa = :emp ORDER BY p.data_hora DESC, p.id_pedido DESC LIMIT :limite');
+        $stmt->bindValue(':emp', TenantContext::id(), PDO::PARAM_INT);
         $stmt->bindValue(':limite', $limite, PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll();
@@ -182,8 +192,8 @@ class PedidoRepository
     /** Pedidos de uma mesa que ainda a mantêm ocupada (não cancelados, e não "entregue + quitado"). */
     public static function abertosDaMesa(int $idMesa): array
     {
-        $stmt = Database::getConnection()->prepare(self::SELECT_BASE . ' WHERE p.id_mesa = :m AND p.status <> :c ORDER BY p.data_hora, p.id_pedido');
-        $stmt->execute(['m' => $idMesa, 'c' => PedidoStatus::CANCELADO]);
+        $stmt = Database::getConnection()->prepare(self::SELECT_BASE . ' WHERE p.id_empresa = :emp AND p.id_mesa = :m AND p.status <> :c ORDER BY p.data_hora, p.id_pedido');
+        $stmt->execute(['emp' => TenantContext::id(), 'm' => $idMesa, 'c' => PedidoStatus::CANCELADO]);
         return array_values(array_filter($stmt->fetchAll(), function (array $p) {
             $saldo = round((float) $p['valor_total'] - (float) $p['valor_pago'], 2);
             return $p['status'] !== PedidoStatus::ENTREGUE || $saldo > 0;
@@ -194,19 +204,19 @@ class PedidoRepository
     public static function registrarTaxaServico(int $idMesa, ?int $idUsuario, ?int $idGarcom, int $baseCent, int $percentual, int $taxaCent): void
     {
         Database::getConnection()->prepare(
-            'INSERT INTO taxa_servico (id_mesa, id_usuario, id_garcom, base, percentual, valor) VALUES (:m, :u, :g, :b, :p, :v)'
-        )->execute(['m' => $idMesa, 'u' => $idUsuario, 'g' => $idGarcom, 'b' => $baseCent / 100, 'p' => $percentual, 'v' => $taxaCent / 100]);
+            'INSERT INTO taxa_servico (id_empresa, id_mesa, id_usuario, id_garcom, base, percentual, valor) VALUES (:emp, :m, :u, :g, :b, :p, :v)'
+        )->execute(['emp' => TenantContext::id(), 'm' => $idMesa, 'u' => $idUsuario, 'g' => $idGarcom, 'b' => $baseCent / 100, 'p' => $percentual, 'v' => $taxaCent / 100]);
     }
 
     public static function atualizarStatus(int $id, string $status, ?string $inicioPreparo = null): void
     {
         $pdo = Database::getConnection();
         if ($inicioPreparo !== null) {
-            $pdo->prepare('UPDATE pedido SET status = :s, data_hora_inicio_preparo = :i WHERE id_pedido = :id')
-                ->execute(['s' => $status, 'i' => $inicioPreparo, 'id' => $id]);
+            $pdo->prepare('UPDATE pedido SET status = :s, data_hora_inicio_preparo = :i WHERE id_pedido = :id AND id_empresa = :emp')
+                ->execute(['s' => $status, 'i' => $inicioPreparo, 'id' => $id, 'emp' => TenantContext::id()]);
             return;
         }
-        $pdo->prepare('UPDATE pedido SET status = :s WHERE id_pedido = :id')->execute(['s' => $status, 'id' => $id]);
+        $pdo->prepare('UPDATE pedido SET status = :s WHERE id_pedido = :id AND id_empresa = :emp')->execute(['s' => $status, 'id' => $id, 'emp' => TenantContext::id()]);
     }
 
     /* ── Andamento dos itens por setor (cozinha / bar) ─────────────────── */
@@ -216,9 +226,10 @@ class PedidoRepository
     {
         $stmt = Database::getConnection()->prepare(
             'UPDATE item_pedido SET status_item = :novo, data_hora_inicio_preparo = :agora
-             WHERE id_pedido = :p AND setor_preparo = :s AND status_item = :atual'
+             WHERE id_pedido = :p AND setor_preparo = :s AND status_item = :atual
+               AND EXISTS (SELECT 1 FROM pedido pd WHERE pd.id_pedido = :p2 AND pd.id_empresa = :emp)'
         );
-        $stmt->execute(['novo' => SetorPreparo::ITEM_EM_PREPARO, 'agora' => $agora, 'p' => $idPedido, 's' => $setor, 'atual' => SetorPreparo::ITEM_AGUARDANDO]);
+        $stmt->execute(['p2' => $idPedido, 'emp' => TenantContext::id(), 'novo' => SetorPreparo::ITEM_EM_PREPARO, 'agora' => $agora, 'p' => $idPedido, 's' => $setor, 'atual' => SetorPreparo::ITEM_AGUARDANDO]);
         return $stmt->rowCount();
     }
 
@@ -226,9 +237,10 @@ class PedidoRepository
     public static function concluirItensDoSetor(int $idPedido, string $setor): int
     {
         $stmt = Database::getConnection()->prepare(
-            'UPDATE item_pedido SET status_item = :novo WHERE id_pedido = :p AND setor_preparo = :s AND status_item = :atual'
+            'UPDATE item_pedido SET status_item = :novo WHERE id_pedido = :p AND setor_preparo = :s AND status_item = :atual
+               AND EXISTS (SELECT 1 FROM pedido pd WHERE pd.id_pedido = :p2 AND pd.id_empresa = :emp)'
         );
-        $stmt->execute(['novo' => SetorPreparo::ITEM_PRONTO, 'p' => $idPedido, 's' => $setor, 'atual' => SetorPreparo::ITEM_EM_PREPARO]);
+        $stmt->execute(['p2' => $idPedido, 'emp' => TenantContext::id(), 'novo' => SetorPreparo::ITEM_PRONTO, 'p' => $idPedido, 's' => $setor, 'atual' => SetorPreparo::ITEM_EM_PREPARO]);
         return $stmt->rowCount();
     }
 
@@ -236,9 +248,10 @@ class PedidoRepository
     public static function contarPreparoPendente(int $idPedido): int
     {
         $stmt = Database::getConnection()->prepare(
-            'SELECT COUNT(*) FROM item_pedido WHERE id_pedido = :p AND setor_preparo IN (:c, :b) AND status_item IN (:ag, :ep)'
+            'SELECT COUNT(*) FROM item_pedido ip INNER JOIN pedido pd ON pd.id_pedido = ip.id_pedido
+             WHERE ip.id_pedido = :p AND pd.id_empresa = :emp AND ip.setor_preparo IN (:c, :b) AND ip.status_item IN (:ag, :ep)'
         );
-        $stmt->execute(['p' => $idPedido, 'c' => SetorPreparo::COZINHA, 'b' => SetorPreparo::BAR,
+        $stmt->execute(['emp' => TenantContext::id(), 'p' => $idPedido, 'c' => SetorPreparo::COZINHA, 'b' => SetorPreparo::BAR,
                         'ag' => SetorPreparo::ITEM_AGUARDANDO, 'ep' => SetorPreparo::ITEM_EM_PREPARO]);
         return (int) $stmt->fetchColumn();
     }
@@ -250,6 +263,9 @@ class PedidoRepository
     public static function alinharItens(int $idPedido, string $statusPedido, string $agora): void
     {
         $pdo = Database::getConnection();
+        if (self::buscarBruto($idPedido) === null) {
+            return; // pedido de outra empresa (ou inexistente): nada a alinhar
+        }
         $comPreparo = "setor_preparo IN ('" . SetorPreparo::COZINHA . "','" . SetorPreparo::BAR . "')";
         switch ($statusPedido) {
             case PedidoStatus::EM_PREPARO:
@@ -272,38 +288,38 @@ class PedidoRepository
 
     public static function definirEntregador(int $id, ?int $idEntregador): void
     {
-        Database::getConnection()->prepare('UPDATE pedido SET id_entregador = :e WHERE id_pedido = :id')->execute(['e' => $idEntregador, 'id' => $id]);
+        Database::getConnection()->prepare('UPDATE pedido SET id_entregador = :e WHERE id_pedido = :id AND id_empresa = :emp')->execute(['e' => $idEntregador, 'id' => $id, 'emp' => TenantContext::id()]);
     }
 
     public static function definirEstoqueBaixado(int $id, bool $baixado): void
     {
-        Database::getConnection()->prepare('UPDATE pedido SET estoque_baixado = :b WHERE id_pedido = :id')->execute(['b' => $baixado ? 1 : 0, 'id' => $id]);
+        Database::getConnection()->prepare('UPDATE pedido SET estoque_baixado = :b WHERE id_pedido = :id AND id_empresa = :emp')->execute(['b' => $baixado ? 1 : 0, 'id' => $id, 'emp' => TenantContext::id()]);
     }
 
     public static function definirSincronizado(int $id, bool $ok): void
     {
-        Database::getConnection()->prepare('UPDATE pedido SET sincronizado_status_externo = :s WHERE id_pedido = :id')->execute(['s' => $ok ? 1 : 0, 'id' => $id]);
+        Database::getConnection()->prepare('UPDATE pedido SET sincronizado_status_externo = :s WHERE id_pedido = :id AND id_empresa = :emp')->execute(['s' => $ok ? 1 : 0, 'id' => $id, 'emp' => TenantContext::id()]);
     }
 
     public static function buscarExterno(string $plataforma, string $idExterno): ?array
     {
-        $stmt = Database::getConnection()->prepare('SELECT * FROM pedido WHERE plataforma_externa = :p AND id_pedido_externo = :e LIMIT 1');
-        $stmt->execute(['p' => $plataforma, 'e' => $idExterno]);
+        $stmt = Database::getConnection()->prepare('SELECT * FROM pedido WHERE id_empresa = :emp AND plataforma_externa = :p AND id_pedido_externo = :e LIMIT 1');
+        $stmt->execute(['emp' => TenantContext::id(), 'p' => $plataforma, 'e' => $idExterno]);
         return $stmt->fetch() ?: null;
     }
 
     public static function contarEntregasEmRota(int $idEntregador, int $ignorarPedido = 0): int
     {
-        $stmt = Database::getConnection()->prepare('SELECT COUNT(*) FROM pedido WHERE id_entregador = :e AND status = :s AND id_pedido <> :p');
-        $stmt->execute(['e' => $idEntregador, 's' => PedidoStatus::SAIU, 'p' => $ignorarPedido]);
+        $stmt = Database::getConnection()->prepare('SELECT COUNT(*) FROM pedido WHERE id_empresa = :emp AND id_entregador = :e AND status = :s AND id_pedido <> :p');
+        $stmt->execute(['emp' => TenantContext::id(), 'e' => $idEntregador, 's' => PedidoStatus::SAIU, 'p' => $ignorarPedido]);
         return (int) $stmt->fetchColumn();
     }
 
     /** @return array<string,int> contagem por status (todos os status presentes, com 0) */
     public static function contarPorStatusNoDia(string $de, string $ate): array
     {
-        $stmt = Database::getConnection()->prepare('SELECT status, COUNT(*) AS total FROM pedido WHERE data_hora >= :de AND data_hora < :ate GROUP BY status');
-        $stmt->execute(['de' => $de, 'ate' => $ate]);
+        $stmt = Database::getConnection()->prepare('SELECT status, COUNT(*) AS total FROM pedido WHERE id_empresa = :emp AND data_hora >= :de AND data_hora < :ate GROUP BY status');
+        $stmt->execute(['emp' => TenantContext::id(), 'de' => $de, 'ate' => $ate]);
         $mapa = array_fill_keys(PedidoStatus::TODOS, 0);
         foreach ($stmt->fetchAll() as $l) {
             $mapa[$l['status']] = (int) $l['total'];

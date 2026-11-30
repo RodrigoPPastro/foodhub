@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../Services/TenantContext.php';
 require_once __DIR__ . '/../Models/PedidoStatus.php';
 
 /**
@@ -15,8 +16,8 @@ class RelatorioRepository
         $stmt = self::executar(
             'SELECT COUNT(*) AS pedidos, COALESCE(SUM(valor_total), 0) AS total
              FROM pedido
-             WHERE data_hora >= :de AND data_hora < :ate AND status <> :cancelado',
-            ['de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]
+             WHERE id_empresa = :emp AND data_hora >= :de AND data_hora < :ate AND status <> :cancelado',
+            ['emp' => TenantContext::id(), 'de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]
         );
         return $stmt->fetch();
     }
@@ -28,10 +29,10 @@ class RelatorioRepository
             'SELECT DATE(data_hora) AS dia, COUNT(*) AS pedidos,
                     COALESCE(SUM(valor_total), 0) AS total
              FROM pedido
-             WHERE data_hora >= :de AND data_hora < :ate AND status <> :cancelado
+             WHERE id_empresa = :emp AND data_hora >= :de AND data_hora < :ate AND status <> :cancelado
              GROUP BY DATE(data_hora)
              ORDER BY dia',
-            ['de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]
+            ['emp' => TenantContext::id(), 'de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]
         )->fetchAll();
     }
 
@@ -45,11 +46,12 @@ class RelatorioRepository
              FROM item_pedido ip
              INNER JOIN pedido p   ON p.id_pedido = ip.id_pedido
              INNER JOIN produto pr ON pr.id_produto = ip.id_produto
-             WHERE p.data_hora >= :de AND p.data_hora < :ate AND p.status <> :cancelado
+             WHERE p.id_empresa = :emp AND p.data_hora >= :de AND p.data_hora < :ate AND p.status <> :cancelado
              GROUP BY pr.id_produto, pr.nome
              ORDER BY quantidade DESC, receita DESC, pr.nome
              LIMIT :limite'
         );
+        $stmt->bindValue(':emp', TenantContext::id(), PDO::PARAM_INT);
         $stmt->bindValue(':de', $de);
         $stmt->bindValue(':ate', $ate);
         $stmt->bindValue(':cancelado', PedidoStatus::CANCELADO);
@@ -72,10 +74,10 @@ class RelatorioRepository
              INNER JOIN pedido p          ON p.id_pedido = ip.id_pedido
              INNER JOIN produto_insumo pin ON pin.id_produto = ip.id_produto
              INNER JOIN insumo i          ON i.id_insumo = pin.id_insumo
-             WHERE p.data_hora >= :de AND p.data_hora < :ate AND p.status <> :cancelado
+             WHERE p.id_empresa = :emp AND p.data_hora >= :de AND p.data_hora < :ate AND p.status <> :cancelado
              GROUP BY i.id_insumo, i.nome, i.unidade_medida
              ORDER BY consumo DESC, i.nome',
-            ['de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]
+            ['emp' => TenantContext::id(), 'de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]
         )->fetchAll();
     }
 
@@ -84,10 +86,10 @@ class RelatorioRepository
         return self::executar(
             'SELECT canal, COUNT(*) AS pedidos, COALESCE(SUM(valor_total), 0) AS total
              FROM pedido
-             WHERE data_hora >= :de AND data_hora < :ate AND status <> :cancelado
+             WHERE id_empresa = :emp AND data_hora >= :de AND data_hora < :ate AND status <> :cancelado
              GROUP BY canal
              ORDER BY total DESC',
-            ['de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]
+            ['emp' => TenantContext::id(), 'de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]
         )->fetchAll();
     }
 

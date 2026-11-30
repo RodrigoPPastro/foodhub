@@ -20,7 +20,7 @@ class Database
             self::$instance->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
             self::$instance->exec("
                 CREATE TABLE usuario (
-                    id_usuario INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id_usuario INTEGER PRIMARY KEY AUTOINCREMENT, id_empresa INTEGER DEFAULT 1,
                     nome_completo TEXT, data_nascimento TEXT, sexo TEXT, nome_materno TEXT,
                     cpf TEXT, email TEXT, telefone_celular TEXT, telefone_fixo TEXT,
                     endereco_completo TEXT, login TEXT, senha_hash TEXT,
@@ -55,6 +55,9 @@ require_once __DIR__ . '/../src/Models/Autenticacao2FA.php';
 require_once __DIR__ . '/../src/Repositories/LogAcessoRepository.php';
 require_once __DIR__ . '/../src/Services/LogAcessoService.php';
 require_once __DIR__ . '/../src/Services/TwoFactorService.php';
+
+require_once __DIR__ . '/../src/Services/TenantContext.php';
+TenantContext::definir(1);   // multiempresa: o smoke roda como a empresa 1
 
 $falhou = false;
 function check($cond, $label) {

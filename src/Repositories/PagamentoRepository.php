@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../Services/TenantContext.php';
 
 /**
  * RF22 — acesso a dados de PAGAMENTO / FORMA_PAGAMENTO.
@@ -38,13 +39,13 @@ class PagamentoRepository
     public static function buscarPedidoParaPagamento(int $idPedido): ?array
     {
         $pdo = Database::getConnection();
-        $sql = 'SELECT id_pedido, valor_total, status FROM pedido WHERE id_pedido = :id';
+        $sql = 'SELECT id_pedido, valor_total, status FROM pedido WHERE id_pedido = :id AND id_empresa = :emp';
         if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
             $sql .= ' FOR UPDATE';
         }
 
         $stmt = $pdo->prepare($sql);
-        $stmt->execute(['id' => $idPedido]);
+        $stmt->execute(['id' => $idPedido, 'emp' => TenantContext::id()]);
         $pedido = $stmt->fetch();
         return $pedido ?: null;
     }
@@ -54,9 +55,10 @@ class PagamentoRepository
     {
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
-            'SELECT COALESCE(SUM(valor), 0) FROM pagamento WHERE id_pedido = :id'
+            'SELECT COALESCE(SUM(pg.valor), 0) FROM pagamento pg INNER JOIN pedido pd ON pd.id_pedido = pg.id_pedido
+             WHERE pg.id_pedido = :id AND pd.id_empresa = :emp'
         );
-        $stmt->execute(['id' => $idPedido]);
+        $stmt->execute(['id' => $idPedido, 'emp' => TenantContext::id()]);
         return (string) $stmt->fetchColumn();
     }
 
@@ -76,14 +78,18 @@ class PagamentoRepository
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
             'INSERT INTO pagamento (id_pedido, id_forma_pagamento, valor, data_hora)
-             VALUES (:pedido, :forma, :valor, :data_hora)'
+             SELECT p.id_pedido, :forma, :valor, :data_hora FROM pedido p WHERE p.id_pedido = :pedido AND p.id_empresa = :emp'
         );
         $stmt->execute([
+            'emp'       => TenantContext::id(),
             'pedido'    => $idPedido,
             'forma'     => $idForma,
             'valor'     => $valorDecimal,
             'data_hora' => $dataHora,
         ]);
+        if ($stmt->rowCount() === 0) {
+            throw new RuntimeException('Pedido não pertence a esta empresa.');
+        }
         return (int) $pdo->lastInsertId();
     }
 
@@ -94,10 +100,11 @@ class PagamentoRepository
             'SELECT pg.id_pagamento, f.descricao AS forma, pg.valor, pg.data_hora
              FROM pagamento pg
              INNER JOIN forma_pagamento f ON f.id_forma_pagamento = pg.id_forma_pagamento
-             WHERE pg.id_pedido = :id
+             INNER JOIN pedido pd ON pd.id_pedido = pg.id_pedido
+             WHERE pg.id_pedido = :id AND pd.id_empresa = :emp
              ORDER BY pg.data_hora, pg.id_pagamento'
         );
-        $stmt->execute(['id' => $idPedido]);
+        $stmt->execute(['id' => $idPedido, 'emp' => TenantContext::id()]);
         return $stmt->fetchAll();
     }
 
@@ -105,9 +112,9 @@ class PagamentoRepository
     {
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
-            'SELECT id_pedido, valor_total, status FROM pedido WHERE id_pedido = :id'
+            'SELECT id_pedido, valor_total, status FROM pedido WHERE id_pedido = :id AND id_empresa = :emp'
         );
-        $stmt->execute(['id' => $idPedido]);
+        $stmt->execute(['id' => $idPedido, 'emp' => TenantContext::id()]);
         $pedido = $stmt->fetch();
         return $pedido ?: null;
     }

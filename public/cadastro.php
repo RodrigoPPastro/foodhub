@@ -5,6 +5,13 @@ require_once __DIR__ . '/../src/Models/Autenticacao2FA.php';
 SessionService::start();
 // Master logado + ?funcionario=1: o mesmo formulário cadastra um FUNCIONÁRIO (depois vêm as permissões)
 $modoFuncionario = SessionService::ehMaster() && isset($_GET['funcionario']);
+// Cliente final: o link do restaurante traz ?e=<slug>. Master logado cadastrando funcionário usa a própria empresa.
+$slugEmpresa = '';
+$semEmpresa = false;
+if (!SessionService::estaAutenticado()) {
+    $slugEmpresa = strtolower(trim((string) ($_GET['e'] ?? '')));
+    $semEmpresa = SessionService::resolverEmpresaPublica($slugEmpresa) === null;
+}
 $erros = SessionService::getFlash('cadastro_erros') ?? [];
 $valores = SessionService::getFlash('cadastro_valores') ?? [];
 $v = fn(string $campo) => htmlspecialchars($valores[$campo] ?? '');
@@ -441,6 +448,10 @@ $tel = fn(string $campo) => htmlspecialchars(preg_replace('/^\(\+55\)/', '', $va
 
             <form id="formCadastro" action="cadastro_process.php" method="post" novalidate>
                 <?php if ($modoFuncionario): ?><input type="hidden" name="funcionario" value="1"><?php endif; ?>
+                <?php if ($slugEmpresa !== ''): ?><input type="hidden" name="e" value="<?= htmlspecialchars($slugEmpresa) ?>"><?php endif; ?>
+                <?php if ($semEmpresa): ?>
+                    <div class="alert alert-danger" role="alert">Use o link de cadastro enviado pelo restaurante (o endereço precisa ter o código da empresa). Se você já tem conta, <a href="login.php">entre aqui</a>.</div>
+                <?php endif; ?>
 
                 <!-- 01 - DADOS PESSOAIS -->
                 <fieldset>

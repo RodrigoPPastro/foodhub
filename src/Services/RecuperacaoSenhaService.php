@@ -31,6 +31,9 @@ class RecuperacaoSenhaService
             return ['status' => 'recuperacao_indisponivel'];
         }
 
+        // Multiempresa: fixa a empresa do usuário para os passos seguintes da recuperação.
+        SessionService::definirEmpresa((int) $usuario['id_empresa']);
+
         $sorteada = Autenticacao2FARepository::sortearPerguntaDoUsuario(
             (int) $usuario['id_usuario']
         );
