@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../Services/TenantContext.php';
 
 class LogAcessoRepository
 {
@@ -25,8 +26,8 @@ class LogAcessoRepository
                        l.tipo_2fa_utilizado, l.resultado
                 FROM log_acesso l
                 INNER JOIN usuario u ON u.id_usuario = l.id_usuario
-                WHERE 1 = 1';
-        $params = [];
+                WHERE u.id_empresa = :emp';
+        $params = ['emp' => TenantContext::id()];
 
         if (!empty($nome)) {
             $sql .= ' AND u.nome_completo LIKE :nome';

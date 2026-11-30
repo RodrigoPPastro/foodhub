@@ -27,6 +27,9 @@ require_once __DIR__ . '/../src/Controllers/DashboardController.php';
 require_once __DIR__ . '/../src/Controllers/FechamentoCaixaController.php';
 require_once __DIR__ . '/../src/Controllers/ContaController.php';
 
+require_once __DIR__ . '/../src/Services/TenantContext.php';
+TenantContext::definir(1);   // multiempresa: estes testes rodam como a empresa 1 (demo)
+
 $falhou = false;
 function check($cond, string $label): void { global $falhou; echo ($cond ? '[OK]   ' : '[FALHA] ') . $label . PHP_EOL; if (!$cond) { $falhou = true; } }
 function erroDe(array $r): string { return $r['mensagem'] ?? ''; }

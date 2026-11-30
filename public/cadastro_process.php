@@ -9,11 +9,31 @@ SessionService::start();
 
 // Cadastro de funcionário: só quando quem envia é o Master logado
 $modoFuncionario = SessionService::ehMaster() && !empty($_POST['funcionario']);
-$voltar = '/foodhub/public/cadastro.php' . ($modoFuncionario ? '?funcionario=1' : '');
+$slugEmpresa = strtolower(trim((string) ($_POST['e'] ?? '')));
+$voltar = '/foodhub/public/cadastro.php' . ($modoFuncionario ? '?funcionario=1' : ($slugEmpresa !== '' ? '?e=' . rawurlencode($slugEmpresa) : ''));
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ' . $voltar);
     exit;
+}
+
+// Multiempresa: define a empresa ANTES de qualquer validação que consulte o banco.
+if (!SessionService::estaAutenticado() && SessionService::resolverEmpresaPublica($slugEmpresa) === null) {
+    SessionService::setFlash('cadastro_erros', ['Link de cadastro inválido. Peça o link ao restaurante.']);
+    header('Location: /foodhub/public/cadastro.php');
+    exit;
+}
+
+// Plano: funcionário novo só se o limite do plano permitir (antes de gravar qualquer coisa).
+if ($modoFuncionario) {
+    require_once __DIR__ . '/../src/Services/LimiteService.php';
+    try {
+        LimiteService::exigirEspaco('funcionarios');
+    } catch (RegraNegocioException $e) {
+        SessionService::setFlash('cadastro_erros', [$e->getMessage()]);
+        header('Location: ' . $voltar);
+        exit;
+    }
 }
 
 $dados = [

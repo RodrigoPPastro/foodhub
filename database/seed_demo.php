@@ -6,22 +6,32 @@
  *
  *   php database/seed_demo.php           (só roda se ainda não houver pedidos)
  *   php database/seed_demo.php --force   (adiciona mesmo assim)
+ *   php database/seed_demo.php --empresa=2   (empresa que recebe os dados; padrão 1 = demo)
  *
  * Só para apresentação/testes. Não use em produção.
  */
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../src/Services/TenantContext.php';
 require_once __DIR__ . '/../src/Services/PedidoService.php';
 require_once __DIR__ . '/../src/Services/ContaService.php';
 
+$idEmpresa = 1;
+foreach ($argv ?? [] as $a) {
+    if (preg_match('/^--empresa=(\d+)$/', $a, $m)) {
+        $idEmpresa = (int) $m[1];
+    }
+}
+TenantContext::definir($idEmpresa);   // multiempresa: tudo abaixo vale só para esta empresa
+
 $pdo = Database::getConnection();
-if ((int) $pdo->query('SELECT COUNT(*) FROM pedido')->fetchColumn() > 0 && !in_array('--force', $argv ?? [], true)) {
+if ((int) $pdo->query('SELECT COUNT(*) FROM pedido WHERE id_empresa = ' . $idEmpresa)->fetchColumn() > 0 && !in_array('--force', $argv ?? [], true)) {
     fwrite(STDERR, "Já existem pedidos. Use --force para adicionar dados de demonstração mesmo assim.\n");
     exit(1);
 }
 mt_srand(42); // mesmos números a cada execução (apresentação previsível)
 
 // Estoque folgado durante a geração; no fim deixamos 2 insumos baixos para o alerta aparecer.
-$pdo->exec('UPDATE insumo SET estoque_atual = GREATEST(estoque_atual, estoque_minimo * 25)');
+$pdo->exec('UPDATE insumo SET estoque_atual = GREATEST(estoque_atual, estoque_minimo * 25) WHERE id_empresa = ' . $idEmpresa);
 
 $formas = ['dinheiro', 'pix', 'pix', 'credito', 'debito'];
 $canais = ['balcao', 'balcao', 'delivery_proprio', 'mesa'];
@@ -126,7 +136,7 @@ foreach ($externos as $k => [$plat, $diasAtras]) {
             $pdo->prepare('UPDATE conta_financeira SET data_emissao = :e, data_vencimento = :v WHERE id_pedido = :i')->execute(['e' => substr($data, 0, 10), 'v' => $venc, 'i' => $id]);
         }
         if ($k === 1) { // o repasse do Rappi de 20 dias atrás já caiu
-            $idConta = (int) $pdo->query("SELECT id_conta FROM conta_financeira WHERE id_pedido = $id")->fetchColumn();
+            $idConta = (int) $pdo->query("SELECT id_conta FROM conta_financeira WHERE id_pedido = $id AND id_empresa = $idEmpresa")->fetchColumn();
             ContaService::baixar($idConta, null, null, null);
         }
         $criados++;
@@ -150,6 +160,6 @@ foreach ($contas as [$desc, $cat, $forn, $valor, $venc, $paga]) {
 }
 
 // Dois insumos abaixo do mínimo, para mostrar o alerta de estoque (RF16).
-$pdo->exec("UPDATE insumo SET estoque_atual = estoque_minimo * 0.5 WHERE nome LIKE 'Bacon%' OR nome LIKE 'Queijo cheddar%'");
+$pdo->exec("UPDATE insumo SET estoque_atual = estoque_minimo * 0.5 WHERE id_empresa = $idEmpresa AND (nome LIKE 'Bacon%' OR nome LIKE 'Queijo cheddar%')");
 
 echo "Pronto: $criados pedidos de demonstração criados.\n";

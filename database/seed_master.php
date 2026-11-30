@@ -6,6 +6,9 @@ require_once __DIR__ . '/../src/Repositories/Autenticacao2FARepository.php';
 
 $pdo = Database::getConnection();
 
+// php database/seed_master.php [id_empresa]   (padrão: empresa 1)
+$idEmpresa = isset($argv[1]) ? (int) $argv[1] : 1;
+
 $login = 'MASTER';
 $senha = 'Master1!';
 
@@ -26,6 +29,7 @@ try {
     $stmt = $pdo->prepare(
         'INSERT INTO usuario
         (
+            id_empresa,
             nome_completo,
             data_nascimento,
             sexo,
@@ -41,6 +45,7 @@ try {
         )
         VALUES
         (
+            :empresa,
             :nome,
             :data_nascimento,
             :sexo,
@@ -57,6 +62,7 @@ try {
     );
 
     $stmt->execute([
+        'empresa' => $idEmpresa,
         'nome' => $nome,
         'data_nascimento' => $dataNascimento,
         'sexo' => $sexo,

@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../Services/TenantContext.php';
 require_once __DIR__ . '/../Models/PedidoStatus.php';
 
 /**
@@ -21,10 +22,10 @@ class FechamentoCaixaRepository
              FROM pagamento pg
              INNER JOIN pedido p ON p.id_pedido = pg.id_pedido
              INNER JOIN forma_pagamento f ON f.id_forma_pagamento = pg.id_forma_pagamento
-             WHERE pg.data_hora >= :de AND pg.data_hora < :ate AND p.status <> :cancelado
+             WHERE p.id_empresa = :emp AND pg.data_hora >= :de AND pg.data_hora < :ate AND p.status <> :cancelado
              GROUP BY f.descricao'
         );
-        $stmt->execute(['de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]);
+        $stmt->execute(['emp' => TenantContext::id(), 'de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]);
         return $stmt->fetchAll();
     }
 
@@ -37,10 +38,10 @@ class FechamentoCaixaRepository
                     COUNT(DISTINCT p.id_pedido) AS pedidos
              FROM pagamento pg
              INNER JOIN pedido p ON p.id_pedido = pg.id_pedido
-             WHERE pg.data_hora >= :de AND pg.data_hora < :ate AND p.status <> :cancelado
+             WHERE p.id_empresa = :emp AND pg.data_hora >= :de AND pg.data_hora < :ate AND p.status <> :cancelado
              GROUP BY p.canal'
         );
-        $stmt->execute(['de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]);
+        $stmt->execute(['emp' => TenantContext::id(), 'de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]);
         return $stmt->fetchAll();
     }
 
@@ -52,12 +53,12 @@ class FechamentoCaixaRepository
             'SELECT p.id_pedido, p.valor_total, COALESCE(SUM(pg.valor), 0) AS pago
              FROM pedido p
              LEFT JOIN pagamento pg ON pg.id_pedido = p.id_pedido
-             WHERE p.data_hora >= :de AND p.data_hora < :ate AND p.status <> :cancelado
+             WHERE p.id_empresa = :emp AND p.data_hora >= :de AND p.data_hora < :ate AND p.status <> :cancelado
              GROUP BY p.id_pedido, p.valor_total
              HAVING COALESCE(SUM(pg.valor), 0) < p.valor_total
              ORDER BY p.id_pedido'
         );
-        $stmt->execute(['de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]);
+        $stmt->execute(['emp' => TenantContext::id(), 'de' => $de, 'ate' => $ate, 'cancelado' => PedidoStatus::CANCELADO]);
         return $stmt->fetchAll();
     }
 
@@ -68,10 +69,10 @@ class FechamentoCaixaRepository
             'SELECT fc.*, u.nome_completo AS responsavel
              FROM fechamento_caixa fc
              LEFT JOIN usuario u ON u.id_usuario = fc.id_usuario_responsavel
-             WHERE fc.data_referencia = :data
+             WHERE fc.id_empresa = :emp AND fc.data_referencia = :data
              LIMIT 1'
         );
-        $stmt->execute(['data' => $data]);
+        $stmt->execute(['emp' => TenantContext::id(), 'data' => $data]);
         $linha = $stmt->fetch();
         return $linha ?: null;
     }
@@ -82,12 +83,13 @@ class FechamentoCaixaRepository
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
             'INSERT INTO fechamento_caixa
-                (id_usuario_responsavel, data_referencia, total_vendas, total_dinheiro,
+                (id_empresa, id_usuario_responsavel, data_referencia, total_vendas, total_dinheiro,
                  total_cartao, total_pix, total_delivery, observacoes, detalhamento)
              VALUES
-                (:usuario, :data, :vendas, :dinheiro, :cartao, :pix, :delivery, :obs, :detalhe)'
+                (:emp, :usuario, :data, :vendas, :dinheiro, :cartao, :pix, :delivery, :obs, :detalhe)'
         );
         $stmt->execute([
+            'emp'      => TenantContext::id(),
             'usuario'  => $dados['id_usuario'],
             'data'     => $dados['data_referencia'],
             'vendas'   => $dados['total_vendas'],

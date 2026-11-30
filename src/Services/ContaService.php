@@ -272,9 +272,9 @@ class ContaService
     public static function cancelarDoPedido(int $idPedido): void
     {
         $stmt = Database::getConnection()->prepare(
-            "UPDATE conta_financeira SET status = 'cancelada' WHERE id_pedido = :p AND status = 'aberta'"
+            "UPDATE conta_financeira SET status = 'cancelada' WHERE id_pedido = :p AND id_empresa = :emp AND status = 'aberta'"
         );
-        $stmt->execute(['p' => $idPedido]);
+        $stmt->execute(['p' => $idPedido, 'emp' => TenantContext::id()]);
     }
 
     /** Valida uma conta a pagar vinda da entrada de estoque (antes de mexer no estoque). */

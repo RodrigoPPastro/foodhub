@@ -21,11 +21,13 @@ class AvisoService
         // Repasses de pedidos externos que ainda não viraram conta (autocorreção já existente)
         try { ContaService::gerarRepassesPendentes(); } catch (Throwable $e) { /* não impede os avisos */ }
 
-        $insumos = $pdo->query(
+        $stInsumos = $pdo->prepare(
             'SELECT id_insumo, nome, unidade_medida, estoque_atual, estoque_minimo FROM insumo
-             WHERE estoque_atual <= 0 OR estoque_atual < estoque_minimo
+             WHERE id_empresa = :emp AND (estoque_atual <= 0 OR estoque_atual < estoque_minimo)
              ORDER BY estoque_atual > 0, (estoque_minimo - estoque_atual) DESC, nome'
-        )->fetchAll();
+        );
+        $stInsumos->execute(['emp' => TenantContext::id()]);
+        $insumos = $stInsumos->fetchAll();
         $zerados = [];
         $baixos = [];
         foreach ($insumos as $i) {
@@ -41,10 +43,10 @@ class AvisoService
         $contas = function (string $tipo, string $condicao, array $params) use ($pdo, $hoje) {
             $stmt = $pdo->prepare(
                 "SELECT id_conta, descricao, pessoa, valor, data_vencimento, DATEDIFF(:hoje, data_vencimento) AS dias
-                 FROM conta_financeira WHERE tipo = :tipo AND status = 'aberta' AND $condicao
+                 FROM conta_financeira WHERE id_empresa = :emp AND tipo = :tipo AND status = 'aberta' AND $condicao
                  ORDER BY data_vencimento, id_conta"
             );
-            $stmt->execute(['tipo' => $tipo, 'hoje' => $hoje] + $params);
+            $stmt->execute(['emp' => TenantContext::id(), 'tipo' => $tipo, 'hoje' => $hoje] + $params);
             return array_map(fn($c) => [
                 'id_conta' => (int) $c['id_conta'], 'descricao' => $c['descricao'], 'pessoa' => $c['pessoa'],
                 'valor' => (float) $c['valor'], 'vencimento' => $c['data_vencimento'], 'dias_atraso' => max(0, (int) $c['dias']),

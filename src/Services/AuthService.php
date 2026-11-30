@@ -1,6 +1,8 @@
 <?php
 
 require_once __DIR__ . '/../Repositories/UsuarioRepository.php';
+require_once __DIR__ . '/../Repositories/EmpresaRepository.php';
+require_once __DIR__ . '/SessionService.php';
 require_once __DIR__ . '/PasswordService.php';
 require_once __DIR__ . '/TwoFactorService.php';
 
@@ -21,6 +23,13 @@ class AuthService
                 'status' => 'credenciais_invalidas'
             ];
         }
+
+        // Multiempresa: a empresa do usuário vale para o resto do login (2FA) e fica na sessão.
+        $empresa = EmpresaRepository::buscar((int) $usuario['id_empresa']);
+        if ($empresa === null || $empresa['status'] !== 'ativa') {
+            return ['status' => 'empresa_inativa'];
+        }
+        SessionService::definirEmpresa((int) $usuario['id_empresa']);
 
         $pergunta = TwoFactorService::iniciar($usuario);
 

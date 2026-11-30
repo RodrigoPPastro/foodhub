@@ -9,6 +9,8 @@ if (SessionService::estaAutenticado()) {
 }
 
 $erro = $_GET['erro'] ?? null;
+$slugEmpresa = strtolower(trim((string) ($_GET['e'] ?? '')));
+$linkCadastro = 'cadastro.php' . (preg_match('/^[a-z0-9-]{2,40}$/', $slugEmpresa) ? '?e=' . $slugEmpresa : '');
 ?>
 <!DOCTYPE html>
 <html lang="pt-br" data-bs-theme="light">
@@ -415,6 +417,10 @@ $erro = $_GET['erro'] ?? null;
                     <div class="alert alert-danger" role="alert">
                         Login ou senha inválidos.
                     </div>
+                <?php elseif ($erro === 'empresa_inativa'): ?>
+                    <div class="alert alert-danger" role="alert">
+                        O acesso desta empresa está suspenso. Fale com o suporte do FOOD HUB.
+                    </div>
                 <?php elseif ($erro === '2fa_bloqueado'): ?>
                     <div class="alert alert-danger" role="alert">
                         3 tentativas sem sucesso! Favor realizar login novamente.
@@ -470,7 +476,7 @@ $erro = $_GET['erro'] ?? null;
 
                     <p>
                         Novo por aqui?
-                        <a href="cadastro.php">Cadastre-se</a>
+                        <a href="<?= htmlspecialchars($linkCadastro) ?>">Cadastre-se</a>
                     </p>
                 </div>
 

@@ -9,12 +9,19 @@
 --   Financeiro ................. forma_pagamento, pagamento, fechamento_caixa, conta_financeira,
 --                                garcom, taxa_servico (10% dos garçons)
 --
--- Este arquivo JÁ INCLUI tudo das migrações (funcionarios, setor_preparo, taxa_garcom).
+-- MULTIEMPRESA (SaaS): cada restaurante é uma linha em `empresa`; toda tabela de dados tem
+-- id_empresa e o sistema só enxerga as linhas da empresa do usuário logado (TenantContext).
+-- Cadastros de referência globais: canal_venda, forma_pagamento.
+-- Este arquivo JÁ INCLUI tudo das migrações (funcionarios, setor_preparo, taxa_garcom, multiempresa).
 -- Quem está começando: importe só ele. As migracao_*.sql servem apenas para atualizar
 -- um banco antigo que já existe, sem perder os dados.
 --
 -- Como usar:   mysql -u root < database/foodhub_completo.sql
--- Re-executável (IF NOT EXISTS / INSERT IGNORE). Para recriar do zero: DROP DATABASE foodhub;
+-- Re-executável em banco NOVO (IF NOT EXISTS / INSERT IGNORE). Banco antigo (de antes do multiempresa):
+-- use database/migracao_multiempresa.sql. Para recriar do zero: DROP DATABASE foodhub;
+--
+-- Central de controle: depois de importar, crie o 1º administrador da plataforma:
+--   php database/seed_central.php voce@email.com "Seu Nome"
 --
 -- Usuários de teste:
 --   master  / Master1!   (master)  2FA: "nao informado" | "01/01/1990" | "20000000"
@@ -26,22 +33,101 @@ CREATE DATABASE IF NOT EXISTS foodhub CHARACTER SET utf8mb4 COLLATE utf8mb4_unic
 USE foodhub;
 SET NAMES utf8mb4;
 
+-- ── 0. EMPRESAS (clientes do SaaS) ──────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS empresa (
+    id_empresa    INT AUTO_INCREMENT PRIMARY KEY,
+    nome          VARCHAR(100) NOT NULL,
+    slug          VARCHAR(40)  NOT NULL UNIQUE,      -- identificador público (link de cadastro/cardápio)
+    cnpj          CHAR(14)     NULL,
+    email_contato VARCHAR(120) NULL,
+    telefone      VARCHAR(20)  NULL,
+    status        ENUM('ativa','suspensa','cancelada') NOT NULL DEFAULT 'ativa',
+    data_criacao  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Empresa 1 = a demonstração (e, na migração, os dados que já existiam).
+INSERT IGNORE INTO empresa (id_empresa, nome, slug) VALUES (1, 'FOOD HUB Demonstração', 'demo');
+
+-- ── 0b. CENTRAL DE CONTROLE (plataforma) ─────────────────────────────────────
+-- Quem administra o SaaS (você e sua equipe). Totalmente separado de `usuario`:
+-- um login da central NÃO entra no sistema de uma empresa, e vice-versa.
+CREATE TABLE IF NOT EXISTS usuario_plataforma (
+    id_admin      INT AUTO_INCREMENT PRIMARY KEY,
+    nome          VARCHAR(80)  NOT NULL,
+    email         VARCHAR(120) NOT NULL UNIQUE,
+    senha_hash    VARCHAR(255) NOT NULL,
+    ativo         TINYINT(1)   NOT NULL DEFAULT 1,
+    ultimo_acesso DATETIME     NULL,
+    data_criacao  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Planos vendidos. Limite NULL = ilimitado. Valores de exemplo: ajuste na Central > Planos.
+CREATE TABLE IF NOT EXISTS plano (
+    id_plano            INT AUTO_INCREMENT PRIMARY KEY,
+    codigo              VARCHAR(30)   NOT NULL UNIQUE,
+    nome                VARCHAR(60)   NOT NULL,
+    preco_mensal        DECIMAL(10,2) NOT NULL DEFAULT 0,
+    limite_funcionarios INT           NULL,
+    limite_mesas        INT           NULL,
+    ativo               TINYINT(1)    NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO plano (codigo, nome, preco_mensal, limite_funcionarios, limite_mesas) VALUES
+    ('basico',       'Básico',       99.90,  3,  10),
+    ('profissional', 'Profissional', 199.90, 10, 40),
+    ('completo',     'Completo',     349.90, NULL, NULL);
+
+-- Uma assinatura por empresa. 'teste' = período grátis; data_vencimento = fim do teste ou próxima cobrança.
+CREATE TABLE IF NOT EXISTS assinatura (
+    id_assinatura   INT AUTO_INCREMENT PRIMARY KEY,
+    id_empresa      INT           NOT NULL UNIQUE,
+    id_plano        INT           NOT NULL,
+    status          ENUM('teste','ativa','inadimplente','cancelada') NOT NULL DEFAULT 'teste',
+    valor_mensal    DECIMAL(10,2) NOT NULL DEFAULT 0,          -- preço combinado (pode diferir da tabela)
+    data_inicio     DATE          NOT NULL,
+    data_vencimento DATE          NULL,
+    observacao      VARCHAR(255)  NULL,
+    CONSTRAINT fk_assin_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa) ON DELETE CASCADE,
+    CONSTRAINT fk_assin_plano   FOREIGN KEY (id_plano)   REFERENCES plano(id_plano)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO assinatura (id_empresa, id_plano, status, valor_mensal, data_inicio, observacao)
+SELECT 1, id_plano, 'ativa', 0, CURRENT_DATE, 'Empresa de demonstração (interna)' FROM plano WHERE codigo = 'completo';
+
+-- Trilha de auditoria: tudo que a equipe da plataforma faz em empresas de clientes.
+CREATE TABLE IF NOT EXISTS auditoria_plataforma (
+    id_auditoria INT AUTO_INCREMENT PRIMARY KEY,
+    id_admin     INT          NULL,
+    id_empresa   INT          NULL,
+    acao         VARCHAR(40)  NOT NULL,
+    detalhe      VARCHAR(300) NULL,
+    ip           VARCHAR(45)  NULL,
+    data_hora    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_audit_admin   FOREIGN KEY (id_admin)   REFERENCES usuario_plataforma(id_admin) ON DELETE SET NULL,
+    CONSTRAINT fk_audit_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa) ON DELETE SET NULL,
+    INDEX idx_audit_data (data_hora)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ── 1. AUTENTICAÇÃO ─────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS usuario (
     id_usuario        INT AUTO_INCREMENT PRIMARY KEY,
+    id_empresa        INT          NOT NULL,
     nome_completo     VARCHAR(80)  NOT NULL,
     data_nascimento   DATE         NOT NULL,
     sexo              VARCHAR(20)  NOT NULL,
     nome_materno      VARCHAR(80)  NOT NULL,
-    cpf               CHAR(11)     NOT NULL UNIQUE,
-    email             VARCHAR(120) NOT NULL UNIQUE,
+    cpf               CHAR(11)     NOT NULL,
+    email             VARCHAR(120) NOT NULL,
     telefone_celular  VARCHAR(20)  NOT NULL,
     telefone_fixo     VARCHAR(20)  NULL,
     endereco_completo VARCHAR(200) NOT NULL,
-    login             CHAR(6)      NOT NULL UNIQUE,
+    login             CHAR(6)      NOT NULL UNIQUE,   -- único no sistema todo: o login já identifica a empresa
     senha_hash        VARCHAR(255) NOT NULL,
     perfil            ENUM('master','comum','funcionario') NOT NULL DEFAULT 'comum',
-    data_cadastro     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+    data_cadastro     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_usuario_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa),
+    UNIQUE KEY uq_usuario_cpf   (id_empresa, cpf),
+    UNIQUE KEY uq_usuario_email (id_empresa, email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS autenticacao_2fa (
@@ -79,12 +165,16 @@ CREATE TABLE IF NOT EXISTS usuario_permissao (
 -- ── 2. CARDÁPIO E ESTOQUE (RF13–RF16) ───────────────────────────────────────
 CREATE TABLE IF NOT EXISTS categoria (
     id_categoria INT AUTO_INCREMENT PRIMARY KEY,
-    nome         VARCHAR(60)  NOT NULL UNIQUE,
-    descricao    VARCHAR(200) NULL
+    id_empresa   INT NOT NULL,
+    nome         VARCHAR(60)  NOT NULL,
+    descricao    VARCHAR(200) NULL,
+    CONSTRAINT fk_categoria_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa),
+    UNIQUE KEY uq_categoria_nome (id_empresa, nome)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS produto (
     id_produto   INT AUTO_INCREMENT PRIMARY KEY,
+    id_empresa   INT NOT NULL,
     id_categoria INT           NOT NULL,
     nome         VARCHAR(80)   NOT NULL,
     descricao    VARCHAR(300)  NULL,
@@ -92,6 +182,7 @@ CREATE TABLE IF NOT EXISTS produto (
     preco_venda  DECIMAL(10,2) NOT NULL,
     ativo        TINYINT(1)    NOT NULL DEFAULT 1,
     setor_preparo ENUM('cozinha','bar','nenhum') NOT NULL DEFAULT 'cozinha',  -- onde é preparado ('nenhum' = pronta entrega)
+    CONSTRAINT fk_produto_empresa   FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa),
     CONSTRAINT fk_produto_categoria FOREIGN KEY (id_categoria) REFERENCES categoria(id_categoria),
     CONSTRAINT ck_produto_preco CHECK (preco_venda >= 0),
     INDEX idx_produto_categoria (id_categoria),
@@ -102,11 +193,14 @@ ALTER TABLE produto ADD COLUMN IF NOT EXISTS setor_preparo ENUM('cozinha','bar',
 
 CREATE TABLE IF NOT EXISTS insumo (
     id_insumo      INT AUTO_INCREMENT PRIMARY KEY,
-    nome           VARCHAR(80)   NOT NULL UNIQUE,
+    id_empresa   INT NOT NULL,
+    nome           VARCHAR(80)   NOT NULL,
     unidade_medida VARCHAR(10)   NOT NULL,            -- kg, g, l, ml, un
     estoque_atual  DECIMAL(12,3) NOT NULL DEFAULT 0,
     estoque_minimo DECIMAL(12,3) NOT NULL DEFAULT 0,
-    custo_unitario DECIMAL(10,4) NOT NULL DEFAULT 0   -- custo por unidade_medida
+    custo_unitario DECIMAL(10,4) NOT NULL DEFAULT 0,  -- custo por unidade_medida
+    CONSTRAINT fk_insumo_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa),
+    UNIQUE KEY uq_insumo_nome (id_empresa, nome)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Ficha técnica: quanto de cada insumo um produto consome
@@ -121,12 +215,14 @@ CREATE TABLE IF NOT EXISTS produto_insumo (
 
 CREATE TABLE IF NOT EXISTS movimento_estoque (
     id_movimento INT AUTO_INCREMENT PRIMARY KEY,
+    id_empresa   INT NOT NULL,
     id_insumo    INT           NOT NULL,
     id_usuario   INT           NULL,             -- NULL = movimento automático
     tipo         ENUM('entrada','saida','perda') NOT NULL,
     quantidade   DECIMAL(12,3) NOT NULL,
     data_hora    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     motivo       VARCHAR(200)  NULL,
+    CONSTRAINT fk_mov_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa),
     CONSTRAINT fk_mov_insumo  FOREIGN KEY (id_insumo)  REFERENCES insumo(id_insumo),
     CONSTRAINT fk_mov_usuario FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario) ON DELETE SET NULL,
     INDEX idx_mov_insumo_data (id_insumo, data_hora)
@@ -135,17 +231,22 @@ CREATE TABLE IF NOT EXISTS movimento_estoque (
 -- ── 3. PEDIDOS, MESAS E DELIVERY (RF17–RF21) ────────────────────────────────
 CREATE TABLE IF NOT EXISTS mesa (
     id_mesa    INT AUTO_INCREMENT PRIMARY KEY,
-    numero     INT NOT NULL UNIQUE,
+    id_empresa   INT NOT NULL,
+    numero     INT NOT NULL,
     capacidade INT NOT NULL DEFAULT 4,
-    status     ENUM('livre','ocupada') NOT NULL DEFAULT 'livre'
+    status     ENUM('livre','ocupada') NOT NULL DEFAULT 'livre',
+    CONSTRAINT fk_mesa_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa),
+    UNIQUE KEY uq_mesa_numero (id_empresa, numero)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS entregador (
     id_entregador INT AUTO_INCREMENT PRIMARY KEY,
+    id_empresa   INT NOT NULL,
     nome          VARCHAR(80) NOT NULL,
     telefone      VARCHAR(20) NOT NULL,
     veiculo       VARCHAR(40) NULL,
-    status        ENUM('disponivel','em_rota','inativo') NOT NULL DEFAULT 'disponivel'
+    status        ENUM('disponivel','em_rota','inativo') NOT NULL DEFAULT 'disponivel',
+    CONSTRAINT fk_entregador_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- RNF09: nova plataforma de delivery = novo INSERT aqui, sem redesenhar o banco.
@@ -162,8 +263,20 @@ CREATE TABLE IF NOT EXISTS canal_venda (
 ALTER TABLE canal_venda ADD COLUMN IF NOT EXISTS comissao_percentual DECIMAL(5,2) NOT NULL DEFAULT 0;
 ALTER TABLE canal_venda ADD COLUMN IF NOT EXISTS prazo_repasse_dias  SMALLINT     NOT NULL DEFAULT 0;
 
+-- Taxa que CADA empresa negociou com a plataforma (o catálogo canal_venda guarda só o padrão).
+CREATE TABLE IF NOT EXISTS empresa_canal (
+    id_empresa          INT         NOT NULL,
+    codigo              VARCHAR(30) NOT NULL,
+    comissao_percentual DECIMAL(5,2) NOT NULL DEFAULT 0,
+    prazo_repasse_dias  SMALLINT    NOT NULL DEFAULT 0,
+    PRIMARY KEY (id_empresa, codigo),
+    CONSTRAINT fk_empcanal_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa) ON DELETE CASCADE,
+    CONSTRAINT fk_empcanal_canal   FOREIGN KEY (codigo)     REFERENCES canal_venda(codigo)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS pedido (
     id_pedido                   INT AUTO_INCREMENT PRIMARY KEY,
+    id_empresa   INT NOT NULL,
     id_usuario_cliente          INT          NULL,
     id_entregador               INT          NULL,
     id_mesa                     INT          NULL,
@@ -181,11 +294,13 @@ CREATE TABLE IF NOT EXISTS pedido (
     endereco_entrega            VARCHAR(255) NULL,
     observacao                  VARCHAR(300) NULL,
     estoque_baixado             TINYINT(1)   NOT NULL DEFAULT 0,   -- garante baixa única (RF15)
+    CONSTRAINT fk_pedido_empresa    FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa),
     CONSTRAINT fk_pedido_cliente    FOREIGN KEY (id_usuario_cliente) REFERENCES usuario(id_usuario) ON DELETE SET NULL,
     CONSTRAINT fk_pedido_entregador FOREIGN KEY (id_entregador)      REFERENCES entregador(id_entregador) ON DELETE SET NULL,
     CONSTRAINT fk_pedido_mesa       FOREIGN KEY (id_mesa)            REFERENCES mesa(id_mesa) ON DELETE SET NULL,
     CONSTRAINT fk_pedido_canal      FOREIGN KEY (canal)              REFERENCES canal_venda(codigo),
-    UNIQUE KEY uq_pedido_externo (plataforma_externa, id_pedido_externo),
+    UNIQUE KEY uq_pedido_externo_emp (id_empresa, plataforma_externa, id_pedido_externo),
+    INDEX idx_pedido_empresa_data (id_empresa, data_hora),
     INDEX idx_pedido_status (status),
     INDEX idx_pedido_data_hora (data_hora)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -248,13 +363,17 @@ ALTER TABLE pedido ADD COLUMN IF NOT EXISTS id_garcom INT NULL AFTER id_mesa;
 -- por isso NÃO entra na tabela pagamento (o fechamento de caixa soma só vendas).
 CREATE TABLE IF NOT EXISTS garcom (
     id_garcom INT AUTO_INCREMENT PRIMARY KEY,
-    nome      VARCHAR(80) NOT NULL UNIQUE,
-    ativo     TINYINT(1)  NOT NULL DEFAULT 1
+    id_empresa   INT NOT NULL,
+    nome      VARCHAR(80) NOT NULL,
+    ativo     TINYINT(1)  NOT NULL DEFAULT 1,
+    CONSTRAINT fk_garcom_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa),
+    UNIQUE KEY uq_garcom_nome (id_empresa, nome)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-INSERT IGNORE INTO garcom (nome) VALUES ('Marcos Lima'), ('Juliana Alves');
+INSERT IGNORE INTO garcom (id_empresa, nome) VALUES (1,'Marcos Lima'), (1,'Juliana Alves');
 
 CREATE TABLE IF NOT EXISTS taxa_servico (
     id_taxa     INT AUTO_INCREMENT PRIMARY KEY,
+    id_empresa   INT NOT NULL,
     id_mesa     INT           NOT NULL,
     id_usuario  INT           NULL,          -- quem fechou a conta no sistema
     id_garcom   INT           NULL,          -- garçom que atendeu (quem recebe a taxa)
@@ -265,11 +384,13 @@ CREATE TABLE IF NOT EXISTS taxa_servico (
     percentual  DECIMAL(5,2)  NOT NULL,
     valor       DECIMAL(10,2) NOT NULL,
     data_hora   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_taxa_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa),
     INDEX idx_taxa_data (data_hora)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS fechamento_caixa (
     id_fechamento          INT AUTO_INCREMENT PRIMARY KEY,
+    id_empresa   INT NOT NULL,
     id_usuario_responsavel INT           NULL,
     data_referencia        DATE          NOT NULL,
     total_vendas           DECIMAL(10,2) NOT NULL DEFAULT 0,
@@ -279,8 +400,9 @@ CREATE TABLE IF NOT EXISTS fechamento_caixa (
     total_delivery         DECIMAL(10,2) NOT NULL DEFAULT 0,   -- todos os canais não presenciais
     observacoes            VARCHAR(500)  NULL,
     detalhamento           LONGTEXT      NULL,                 -- snapshot JSON (por forma e por canal)
+    CONSTRAINT fk_fech_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa),
     CONSTRAINT fk_fech_usuario FOREIGN KEY (id_usuario_responsavel) REFERENCES usuario(id_usuario) ON DELETE SET NULL,
-    UNIQUE KEY uq_fechamento_data (data_referencia)            -- 1 fechamento por dia
+    UNIQUE KEY uq_fechamento_data_emp (id_empresa, data_referencia)  -- 1 fechamento por dia, por empresa
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ── 5. PARÂMETROS ───────────────────────────────────────────────────────────
@@ -288,6 +410,7 @@ CREATE TABLE IF NOT EXISTS fechamento_caixa (
 -- id_pedido preenchido = repasse de plataforma gerado automaticamente (UNIQUE: um repasse por pedido).
 CREATE TABLE IF NOT EXISTS conta_financeira (
     id_conta            INT AUTO_INCREMENT PRIMARY KEY,
+    id_empresa   INT NOT NULL,
     tipo                ENUM('pagar','receber') NOT NULL,
     descricao           VARCHAR(150)  NOT NULL,
     categoria           VARCHAR(30)   NOT NULL,
@@ -302,6 +425,7 @@ CREATE TABLE IF NOT EXISTS conta_financeira (
     id_pedido           INT           NULL,
     id_usuario_baixa    INT           NULL,
     observacao          VARCHAR(255)  NULL,
+    CONSTRAINT fk_conta_empresa FOREIGN KEY (id_empresa) REFERENCES empresa(id_empresa),
     CONSTRAINT fk_conta_pedido  FOREIGN KEY (id_pedido)        REFERENCES pedido(id_pedido) ON DELETE SET NULL,
     CONSTRAINT fk_conta_usuario FOREIGN KEY (id_usuario_baixa) REFERENCES usuario(id_usuario) ON DELETE SET NULL,
     UNIQUE KEY uq_conta_pedido (id_pedido),
@@ -314,55 +438,58 @@ INSERT IGNORE INTO canal_venda (codigo, rotulo, presencial, externo) VALUES
     ('balcao','Balcão',1,0), ('mesa','Mesa',1,0), ('delivery_proprio','Delivery próprio',0,0),
     ('ifood','iFood',0,1), ('rappi','Rappi',0,1);
 
+-- Padrão do catálogo (usado enquanto a empresa não negociar a sua taxa) e taxas da empresa demo.
 UPDATE canal_venda SET comissao_percentual = 12, prazo_repasse_dias = 30 WHERE codigo = 'ifood' AND comissao_percentual = 0 AND prazo_repasse_dias = 0;
 UPDATE canal_venda SET comissao_percentual = 15, prazo_repasse_dias = 15 WHERE codigo = 'rappi' AND comissao_percentual = 0 AND prazo_repasse_dias = 0;
+INSERT IGNORE INTO empresa_canal (id_empresa, codigo, comissao_percentual, prazo_repasse_dias)
+SELECT 1, codigo, comissao_percentual, prazo_repasse_dias FROM canal_venda WHERE externo = 1;
 
-INSERT IGNORE INTO mesa (numero, capacidade) VALUES (1,2),(2,2),(3,4),(4,4),(5,4),(6,6),(7,6),(8,8);
+INSERT IGNORE INTO mesa (id_empresa, numero, capacidade) VALUES (1,1,2),(1,2,2),(1,3,4),(1,4,4),(1,5,4),(1,6,6),(1,7,6),(1,8,8);
 
-INSERT IGNORE INTO entregador (id_entregador, nome, telefone, veiculo) VALUES
-    (1,'Carlos Henrique','(+55)21-987651234','Moto Honda CG 160'),
-    (2,'Ricardo Almeida','(+55)21-986542345','Moto Yamaha Factor'),
-    (3,'Juliana Ferreira','(+55)21-985433456','Bicicleta elétrica');
+INSERT IGNORE INTO entregador (id_entregador, id_empresa, nome, telefone, veiculo) VALUES
+    (1,1,'Carlos Henrique','(+55)21-987651234','Moto Honda CG 160'),
+    (2,1,'Ricardo Almeida','(+55)21-986542345','Moto Yamaha Factor'),
+    (3,1,'Juliana Ferreira','(+55)21-985433456','Bicicleta elétrica');
 
 -- ── 6. CARDÁPIO DE EXEMPLO ──────────────────────────────────────────────────
-INSERT IGNORE INTO categoria (id_categoria, nome, descricao) VALUES
-    (1,'Hambúrgueres','Artesanais, com pão brioche e carne grelhada na hora'),
-    (2,'Combos','Lanche + batata + bebida com desconto'),
-    (3,'Porções','Para dividir (ou não)'),
-    (4,'Bebidas','Refrigerantes, sucos e água'),
-    (5,'Sobremesas','Para fechar com chave de ouro');
+INSERT IGNORE INTO categoria (id_categoria, id_empresa, nome, descricao) VALUES
+    (1,1,'Hambúrgueres','Artesanais, com pão brioche e carne grelhada na hora'),
+    (2,1,'Combos','Lanche + batata + bebida com desconto'),
+    (3,1,'Porções','Para dividir (ou não)'),
+    (4,1,'Bebidas','Refrigerantes, sucos e água'),
+    (5,1,'Sobremesas','Para fechar com chave de ouro');
 
-INSERT IGNORE INTO insumo (id_insumo, nome, unidade_medida, estoque_atual, estoque_minimo, custo_unitario) VALUES
-    (1,'Pão brioche','un',120,30,1.4000),
-    (2,'Carne bovina (blend 150 g)','kg',18,5,38.0000),
-    (3,'Queijo cheddar fatiado','kg',6,2,42.0000),
-    (4,'Bacon fatiado','kg',4,1.5,36.0000),
-    (5,'Alface americana','kg',3,1,12.0000),
-    (6,'Tomate','kg',4,1.5,8.0000),
-    (7,'Batata palito congelada','kg',25,8,14.0000),
-    (8,'Óleo de fritura','l',20,6,9.5000),
-    (9,'Frango empanado (nuggets)','kg',5,2,28.0000),
-    (10,'Molho especial da casa','l',4,1,22.0000),
-    (11,'Refrigerante lata 350 ml','un',96,24,3.2000),
-    (12,'Polpa de fruta (suco)','kg',8,3,16.0000),
-    (13,'Sorvete de creme','l',6,2,24.0000),
-    (14,'Calda de chocolate','l',2,0.5,30.0000),
-    (15,'Cebola','kg',5,2,6.0000),
-    (16,'Água mineral 500 ml','un',60,20,1.2000);
+INSERT IGNORE INTO insumo (id_insumo, id_empresa, nome, unidade_medida, estoque_atual, estoque_minimo, custo_unitario) VALUES
+    (1,1,'Pão brioche','un',120,30,1.4000),
+    (2,1,'Carne bovina (blend 150 g)','kg',18,5,38.0000),
+    (3,1,'Queijo cheddar fatiado','kg',6,2,42.0000),
+    (4,1,'Bacon fatiado','kg',4,1.5,36.0000),
+    (5,1,'Alface americana','kg',3,1,12.0000),
+    (6,1,'Tomate','kg',4,1.5,8.0000),
+    (7,1,'Batata palito congelada','kg',25,8,14.0000),
+    (8,1,'Óleo de fritura','l',20,6,9.5000),
+    (9,1,'Frango empanado (nuggets)','kg',5,2,28.0000),
+    (10,1,'Molho especial da casa','l',4,1,22.0000),
+    (11,1,'Refrigerante lata 350 ml','un',96,24,3.2000),
+    (12,1,'Polpa de fruta (suco)','kg',8,3,16.0000),
+    (13,1,'Sorvete de creme','l',6,2,24.0000),
+    (14,1,'Calda de chocolate','l',2,0.5,30.0000),
+    (15,1,'Cebola','kg',5,2,6.0000),
+    (16,1,'Água mineral 500 ml','un',60,20,1.2000);
 
-INSERT IGNORE INTO produto (id_produto, id_categoria, nome, descricao, preco_venda, ativo, setor_preparo) VALUES
-    (1,1,'X-Burger Clássico','Pão brioche, blend 150 g, queijo cheddar, alface, tomate e molho da casa.',24.90,1,'cozinha'),
-    (2,1,'X-Bacon','Blend 150 g, cheddar derretido, bacon crocante e molho especial.',28.90,1,'cozinha'),
-    (3,1,'Duplo Hub','Dois blends de 150 g, dobro de cheddar, cebola e molho da casa.',34.90,1,'cozinha'),
-    (4,1,'Chicken Crunch','Frango empanado crocante, alface, tomate e molho especial no brioche.',26.90,1,'cozinha'),
-    (5,2,'Combo Clássico','X-Burger Clássico + batata média + refrigerante lata.',38.90,1,'cozinha'),
-    (6,2,'Combo Duplo Hub','Duplo Hub + batata média + refrigerante lata.',47.90,1,'cozinha'),
-    (7,3,'Batata Frita Média','Porção de batata palito crocante (300 g).',14.90,1,'cozinha'),
-    (8,3,'Nuggets (10 un)','Dez nuggets de frango empanados com molho da casa.',19.90,1,'cozinha'),
-    (9,4,'Refrigerante Lata','Lata 350 ml gelada.',6.50,1,'nenhum'),
-    (10,4,'Suco Natural','Suco de polpa de fruta, 400 ml.',9.90,1,'bar'),
-    (11,4,'Água Mineral','Garrafa 500 ml sem gás.',4.50,1,'nenhum'),
-    (12,5,'Sundae de Chocolate','Sorvete de creme com calda de chocolate.',12.90,1,'bar');
+INSERT IGNORE INTO produto (id_produto, id_empresa, id_categoria, nome, descricao, preco_venda, ativo, setor_preparo) VALUES
+    (1,1,1,'X-Burger Clássico','Pão brioche, blend 150 g, queijo cheddar, alface, tomate e molho da casa.',24.90,1,'cozinha'),
+    (2,1,1,'X-Bacon','Blend 150 g, cheddar derretido, bacon crocante e molho especial.',28.90,1,'cozinha'),
+    (3,1,1,'Duplo Hub','Dois blends de 150 g, dobro de cheddar, cebola e molho da casa.',34.90,1,'cozinha'),
+    (4,1,1,'Chicken Crunch','Frango empanado crocante, alface, tomate e molho especial no brioche.',26.90,1,'cozinha'),
+    (5,1,2,'Combo Clássico','X-Burger Clássico + batata média + refrigerante lata.',38.90,1,'cozinha'),
+    (6,1,2,'Combo Duplo Hub','Duplo Hub + batata média + refrigerante lata.',47.90,1,'cozinha'),
+    (7,1,3,'Batata Frita Média','Porção de batata palito crocante (300 g).',14.90,1,'cozinha'),
+    (8,1,3,'Nuggets (10 un)','Dez nuggets de frango empanados com molho da casa.',19.90,1,'cozinha'),
+    (9,1,4,'Refrigerante Lata','Lata 350 ml gelada.',6.50,1,'nenhum'),
+    (10,1,4,'Suco Natural','Suco de polpa de fruta, 400 ml.',9.90,1,'bar'),
+    (11,1,4,'Água Mineral','Garrafa 500 ml sem gás.',4.50,1,'nenhum'),
+    (12,1,5,'Sundae de Chocolate','Sorvete de creme com calda de chocolate.',12.90,1,'bar');
 
 INSERT IGNORE INTO produto_insumo (id_produto, id_insumo, quantidade_utilizada) VALUES
     (1,1,1),(1,2,0.150),(1,3,0.030),(1,5,0.020),(1,6,0.030),(1,10,0.020),
@@ -377,8 +504,8 @@ INSERT IGNORE INTO produto_insumo (id_produto, id_insumo, quantidade_utilizada) 
     (12,13,0.150),(12,14,0.030);
 
 -- ── 7. USUÁRIOS DE TESTE ────────────────────────────────────────────────────
-INSERT INTO usuario (nome_completo, data_nascimento, sexo, nome_materno, cpf, email, telefone_celular, endereco_completo, login, senha_hash, perfil)
-VALUES ('Administrador Master','1990-01-01','Não informado','Não informado','00000000000','master@foodhub.com',
+INSERT INTO usuario (id_empresa, nome_completo, data_nascimento, sexo, nome_materno, cpf, email, telefone_celular, endereco_completo, login, senha_hash, perfil)
+VALUES (1,'Administrador Master','1990-01-01','Não informado','Não informado','00000000000','master@foodhub.com',
         '(+55)21-999999999','Sede FOOD HUB','master','$2y$10$BTK15LAdZq3bQSyVXupzXu7NzuG/I00vG0s/miDi9ksHGTkGxUC/O','master')
 ON DUPLICATE KEY UPDATE id_usuario = id_usuario;
 
@@ -393,8 +520,8 @@ SELECT id_usuario,'Qual o CEP do seu endereço?','$2y$10$aOh4qAidhrYVZ/IUInOXQej
 ON DUPLICATE KEY UPDATE resposta_hash = VALUES(resposta_hash);
 
 -- Cliente de teste (CPF válido de exemplo: 529.982.247-25)
-INSERT INTO usuario (nome_completo, data_nascimento, sexo, nome_materno, cpf, email, telefone_celular, endereco_completo, login, senha_hash, perfil)
-VALUES ('Cliente de Teste FoodHub','1995-03-15','Feminino','Maria Souza','52998224725','cliente@foodhub.com',
+INSERT INTO usuario (id_empresa, nome_completo, data_nascimento, sexo, nome_materno, cpf, email, telefone_celular, endereco_completo, login, senha_hash, perfil)
+VALUES (1,'Cliente de Teste FoodHub','1995-03-15','Feminino','Maria Souza','52998224725','cliente@foodhub.com',
         '(+55)21-988887777','Rua das Flores, 100, Centro, Rio de Janeiro - RJ, CEP 22790000','client',
         '$2y$10$fmzWlbOxhDN2RJSCtiNTouibUirtYJha3/98HS6YGV9WKDY.5hlb.','comum')
 ON DUPLICATE KEY UPDATE id_usuario = id_usuario;

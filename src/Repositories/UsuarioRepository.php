@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../Services/TenantContext.php';
 
 class UsuarioRepository
 {
@@ -19,9 +20,9 @@ class UsuarioRepository
     {
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
-            'SELECT * FROM usuario WHERE id_usuario = :id LIMIT 1'
+            'SELECT * FROM usuario WHERE id_usuario = :id AND id_empresa = :emp LIMIT 1'
         );
-        $stmt->execute(['id' => $idUsuario]);
+        $stmt->execute(['id' => $idUsuario, 'emp' => TenantContext::id()]);
         $usuario = $stmt->fetch();
         return $usuario ?: null;
     }
@@ -35,10 +36,10 @@ class UsuarioRepository
         $stmt = $pdo->prepare(
             "SELECT id_usuario, nome_completo, login, email, data_cadastro, perfil
              FROM usuario
-             WHERE perfil IN ('comum', 'funcionario') AND nome_completo LIKE :trecho
+             WHERE id_empresa = :emp AND perfil IN ('comum', 'funcionario') AND nome_completo LIKE :trecho
              ORDER BY nome_completo"
         );
-        $stmt->execute(['trecho' => '%' . $trecho . '%']);
+        $stmt->execute(['emp' => TenantContext::id(), 'trecho' => '%' . $trecho . '%']);
         return $stmt->fetchAll();
     }
 
@@ -50,9 +51,9 @@ class UsuarioRepository
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
             "DELETE FROM usuario
-             WHERE id_usuario = :id AND perfil IN ('comum', 'funcionario')"
+             WHERE id_usuario = :id AND id_empresa = :emp AND perfil IN ('comum', 'funcionario')"
         );
-        $stmt->execute(['id' => $idUsuario]);
+        $stmt->execute(['id' => $idUsuario, 'emp' => TenantContext::id()]);
         return $stmt->rowCount() > 0;
     }
 
@@ -63,11 +64,12 @@ class UsuarioRepository
     {
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
-            'UPDATE usuario SET senha_hash = :hash WHERE id_usuario = :id'
+            'UPDATE usuario SET senha_hash = :hash WHERE id_usuario = :id AND id_empresa = :emp'
         );
         $stmt->execute([
             'hash' => $novoHash,
-            'id' => $idUsuario
+            'id' => $idUsuario,
+            'emp' => TenantContext::id()
         ]);
         return $stmt->rowCount() > 0;
     }
@@ -81,9 +83,9 @@ class UsuarioRepository
     {
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
-            'SELECT 1 FROM usuario WHERE cpf = :cpf LIMIT 1'
+            'SELECT 1 FROM usuario WHERE cpf = :cpf AND id_empresa = :emp LIMIT 1'
         );
-        $stmt->execute(['cpf' => $cpf]);
+        $stmt->execute(['cpf' => $cpf, 'emp' => TenantContext::id()]);
         return (bool) $stmt->fetchColumn();
     }
 
@@ -91,9 +93,9 @@ class UsuarioRepository
     {
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
-            'SELECT 1 FROM usuario WHERE email = :email LIMIT 1'
+            'SELECT 1 FROM usuario WHERE email = :email AND id_empresa = :emp LIMIT 1'
         );
-        $stmt->execute(['email' => $email]);
+        $stmt->execute(['email' => $email, 'emp' => TenantContext::id()]);
         return (bool) $stmt->fetchColumn();
     }
 
@@ -105,13 +107,14 @@ class UsuarioRepository
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
             "INSERT INTO usuario
-                (nome_completo, data_nascimento, sexo, nome_materno, cpf, email,
+                (id_empresa, nome_completo, data_nascimento, sexo, nome_materno, cpf, email,
                  telefone_celular, telefone_fixo, endereco_completo, login, senha_hash, perfil)
              VALUES
-                (:nome_completo, :data_nascimento, :sexo, :nome_materno, :cpf, :email,
+                (:emp, :nome_completo, :data_nascimento, :sexo, :nome_materno, :cpf, :email,
                  :telefone_celular, :telefone_fixo, :endereco_completo, :login, :senha_hash, 'comum')"
         );
         $stmt->execute([
+            'emp'               => TenantContext::id(),
             'nome_completo'     => $dados['nome_completo'],
             'data_nascimento'   => $dados['data_nascimento'],
             'sexo'              => $dados['sexo'],

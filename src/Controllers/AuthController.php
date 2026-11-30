@@ -30,6 +30,10 @@ class AuthController
                 header('Location: /foodhub/public/login.php?erro=credenciais');
                 exit;
 
+            case 'empresa_inativa':
+                header('Location: /foodhub/public/login.php?erro=empresa_inativa');
+                exit;
+
             case '2fa_indisponivel':
                 header('Location: /foodhub/public/erro.php?tipo=2fa_ausente');
                 exit;

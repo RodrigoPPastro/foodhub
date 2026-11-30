@@ -6,6 +6,8 @@
  * ler/gravar $_SESSION diretamente fora daqui, pra evitar inconsistência.
  */
 
+require_once __DIR__ . '/TenantContext.php';
+
 class SessionService
 {
     private const SESSION_TIMEOUT_SEGUNDOS = 1800; // 30 min de inatividade
@@ -27,6 +29,7 @@ class SessionService
         // Regenera o ID de sessão para evitar session fixation.
         session_regenerate_id(true);
 
+        $_SESSION['id_empresa']     = (int) $usuario['id_empresa']; // multiempresa: só vem do banco, nunca do navegador
         $_SESSION['usuario_id']     = $usuario['id_usuario'];
         $_SESSION['usuario_nome']   = $usuario['nome_completo'];
         $_SESSION['usuario_login']  = $usuario['login'];
@@ -34,9 +37,69 @@ class SessionService
         $_SESSION['ultimo_acesso']  = time();
     }
 
+    /**
+     * Fixa a empresa da sessão (login e recuperação de senha, ainda antes de o usuário
+     * estar autenticado). O valor vem da linha do usuário no banco, nunca de formulário.
+     */
+    public static function definirEmpresa(int $idEmpresa): void
+    {
+        $_SESSION['id_empresa'] = $idEmpresa;
+    }
+
+    /**
+     * Telas públicas (cadastro do cliente): descobre a empresa pelo identificador público (slug)
+     * do link do restaurante. Nunca troca a empresa de quem já está logado.
+     * @return array|null a empresa ativa, ou null se o link for inválido
+     */
+    public static function resolverEmpresaPublica(?string $slug): ?array
+    {
+        if (isset($_SESSION['usuario_id'])) {
+            return null;
+        }
+        $slug = strtolower(trim((string) $slug));
+        if ($slug === '' || !preg_match('/^[a-z0-9-]{2,40}$/', $slug)) {
+            return null;
+        }
+        require_once __DIR__ . '/../Repositories/EmpresaRepository.php';
+        $empresa = EmpresaRepository::buscarPorSlug($slug);
+        if ($empresa === null || $empresa['status'] !== 'ativa') {
+            return null;
+        }
+        self::definirEmpresa((int) $empresa['id_empresa']);
+        return $empresa;
+    }
+
+    public static function empresaIdAtual(): ?int
+    {
+        return isset($_SESSION['id_empresa']) ? (int) $_SESSION['id_empresa'] : null;
+    }
+
     public static function estaAutenticado(): bool
     {
-        return isset($_SESSION['usuario_id']);
+        if (!isset($_SESSION['usuario_id'])) {
+            return false;
+        }
+        // Empresa suspensa/cancelada derruba a sessão (conferido a cada 60 s para não pesar).
+        if (!self::empresaOperacional()) {
+            self::logout();
+            return false;
+        }
+        return true;
+    }
+
+    private static function empresaOperacional(): bool
+    {
+        $agora = time();
+        if (($_SESSION['empresa_checada_em'] ?? 0) > $agora - 60) {
+            return true;
+        }
+        require_once __DIR__ . '/../Repositories/EmpresaRepository.php';
+        $empresa = EmpresaRepository::buscar((int) ($_SESSION['id_empresa'] ?? 0));
+        if ($empresa === null || $empresa['status'] !== 'ativa') {
+            return false;
+        }
+        $_SESSION['empresa_checada_em'] = $agora;
+        return true;
     }
 
     public static function perfilAtual(): ?string
@@ -173,6 +236,7 @@ class SessionService
 
     public static function logout(): void
     {
+        TenantContext::limpar();
         $_SESSION = [];
         if (ini_get('session.use_cookies')) {
             $params = session_get_cookie_params();
